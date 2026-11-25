@@ -9,6 +9,7 @@ import { remoteToolCall } from '../../remote/relay-client.js'
 import { addBvFile } from '../vision/bv-file-store.js'
 import { saveIgTemplate } from '../commands/ig-post.js'
 import { tryHandleVideoDocument } from './ig-media-handler.js'
+import { readableTextExtension, buildTextDocumentPrompt } from './text-document.js'
 
 const IMAGE_MIME_TYPES = new Set([
   'image/jpeg',
@@ -120,7 +121,13 @@ export async function documentHandler(ctx: BotContext): Promise<void> {
       await pushToRemote(ctx, pairing.code, fileId, fileName ?? 'file', caption)
       return
     }
-    // No pairing — silently ignore non-image docs (original behaviour)
+    // No pairing → text-like files (html, code, notes) go to the AI; other files get a clear reply
+    const textExt = readableTextExtension(fileName ?? undefined, mimeType ?? undefined, message.document.file_size)
+    if (textExt) {
+      await sendTextDocumentToAI(ctx, chatId, threadId, fileId, fileName ?? `file.${textExt}`, textExt, caption)
+      return
+    }
+    await ctx.reply('這種檔案我讀不了。圖片、html、txt、md、程式碼這類文字檔可以直接傳。')
     return
   }
 
@@ -224,5 +231,42 @@ async function handleIgSave(ctx: BotContext, fileId: string, name: string): Prom
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     await ctx.reply(`❌ 儲存失敗: ${msg}`)
+  }
+}
+
+async function sendTextDocumentToAI(
+  ctx: BotContext,
+  chatId: number,
+  threadId: number | undefined,
+  fileId: string,
+  fileName: string,
+  extension: string,
+  caption: string,
+): Promise<void> {
+  const state = getUserState(chatId)
+  const pairing = getPairing(chatId, threadId, state.activeMachine)
+  const project = state.selectedProject
+    ?? (pairing?.connected ? { name: 'remote', path: remoteProjectPath(pairing.label) } : null)
+  if (!project) {
+    await ctx.reply('用 /projects 選擇專案，或 /chat 進入通用對話模式。')
+    return
+  }
+
+  try {
+    const fileLink = await ctx.telegram.getFileLink(fileId)
+    const savedPath = await downloadImage(fileLink.href, extension)
+    const sessionId = getAISessionId(resolveBackend(state.ai.backend), project.path)
+    enqueue({
+      chatId,
+      prompt: buildTextDocumentPrompt(caption, fileName, savedPath),
+      project,
+      ai: state.ai,
+      sessionId,
+      imagePaths: [],
+    })
+    await ctx.reply(`📄 收到 ${fileName}，交給 AI 讀取中...`)
+  } catch (error) {
+    console.error('[document-handler] Failed to download text document:', error)
+    await ctx.reply('檔案下載失敗，請再傳一次。')
   }
 }
