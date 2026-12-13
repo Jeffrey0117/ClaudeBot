@@ -130,3 +130,48 @@ describe('flaude runner', () => {
     expect(t.heard.results[0].resultText).toBe('斷線時回完了')
   })
 })
+
+describe('flaude runner: review findings', () => {
+  it('text of a turn that was already running there never reaches this chat\'s draft', async () => {
+    const t = setup()
+    t.routes.set(t.key, { conv: 'c-1', project: '', name: 'n', prev: null })
+    t.state.convs['c-1'] = { state: 'busy', sentence: 's-earlier' }
+    t.run('我的問題')
+    await tick()
+    t.emit('answer', { conv: 'c-1', text: '別的回合的字' })
+    expect(t.heard.deltas).toEqual([])
+    t.emit('turn', { conv: 'c-1', sentence: 's-earlier', answer: '別的回合' })
+    t.emit('answer', { conv: 'c-1', text: '我的' })
+    expect(t.heard.deltas).toEqual(['我的'])
+  })
+
+  it('a stop that comes before the door has answered still stops the turn once it is known', async () => {
+    const t = setup()
+    t.routes.set(t.key, { conv: null, project: '', name: 'n', prev: null })
+    t.run('長任務')
+    expect(t.runner.cancelRunning(t.key)).toBe(true)
+    await tick()
+    expect(t.named('stop')).toEqual(['c-new1'])
+  })
+
+  it('a conversation started for a route the chat has since left is not put back as its route', async () => {
+    const t = setup()
+    t.routes.set(t.key, { conv: null, project: '', name: 'n', prev: null })
+    t.run('開新的')
+    t.routes.set(t.key, { conv: 'c-chosen', project: '', name: '另一場', prev: null })
+    await tick()
+    expect(t.routes.get(t.key)?.conv).toBe('c-chosen')
+  })
+
+  it('with the bridge turned off nothing is sent to any Flaude, and the chat is told how to go back', async () => {
+    const f = fakeDoor()
+    const routes = createRouteStore()
+    routes.set('flaude:7', { conv: 'c-1', project: '', name: 'n', prev: null })
+    const runner = createFlaudeRunner({ door: f.door, routes, readImage: () => null, enabled: () => false })
+    const errors: string[] = []
+    runner.run({ prompt: 'x', projectPath: 'flaude:7', model: 'door', sessionId: null, imagePaths: [], onTextDelta: () => {}, onToolUse: () => {}, onResult: () => {}, onError: (e) => { errors.push(e) } })
+    await tick()
+    expect(errors[0]).toMatch(/FLAUDE_DOOR_URL[\s\S]*\/projects/)
+    expect(f.calls).toEqual([])
+  })
+})

@@ -52,7 +52,7 @@ handled the bot's own way. When Flaude is back, the next message returns the cha
 | | |
 |---|---|
 | `src/flaude/door-client.ts` | The door over HTTP and its event stream (reconnects by itself). |
-| `src/flaude/routes.ts` | Which conversation a chat talks to. A chat on Flaude has the project path `flaude:<chat>[:<topic>]`, kept in `.flaude-routes.json`. |
+| `src/flaude/routes.ts` | Which conversation a chat talks to. A chat on Flaude has the project path `flaude:<chat>[:<topic>]`, kept in `.flaude-routes.<bot>.json`. |
 | `src/flaude/runner.ts` | The `flaude` AIRunner: say the sentence, stream the answer, finish when the door says that sentence's turn ended. |
 | `src/flaude/bridge.ts` | Picker, buttons, notices, the day, the fallback gate. No Telegram in it. |
 | `src/flaude/backend.ts`, `index.ts` | The pieces made from the settings; the wiring to Telegraf. |

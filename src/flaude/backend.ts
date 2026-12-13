@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { extname, join } from 'node:path'
 import { env } from '../config/env.js'
 import { statePath } from '../config/paths.js'
+import { deriveBotId } from '../config/bot-id.js'
 import { createDoorClient, type DoorImage } from './door-client.js'
 import { createRouteStore, type Route } from './routes.js'
 import { createFlaudeRunner } from './runner.js'
@@ -31,11 +32,12 @@ function readImage(path: string): DoorImage | null {
   } catch { return null }
 }
 
-const routesFile = (): string => statePath('.flaude-routes.json')
+// One file a bot: several bots run from this folder, and each has its own chats.
+const routesFile = (): string => statePath(`.flaude-routes.${deriveBotId()}.json`)
 export const routes = createRouteStore({
   load: () => { try { return JSON.parse(readFileSync(routesFile(), 'utf-8')) as Record<string, Route> } catch { return {} } },
   save: (all) => writeFileSync(routesFile(), JSON.stringify(all, null, 2)),
 })
 export const door = createDoorClient({ base: (urlOk && env.FLAUDE_DOOR_URL) || DEFAULT_URL, tokenFile: join(env.FLAUDE_DATA_DIR || join(homedir(), '.flaude'), 'door.token') })
 
-export const flaudeRunner = createFlaudeRunner({ door, routes, readImage })
+export const flaudeRunner = createFlaudeRunner({ door, routes, readImage, enabled: flaudeEnabled })

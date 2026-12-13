@@ -35,3 +35,4 @@ cloudflared.exe
 docs/superpowers/
 # Code-signing cert (private key) — never commit
 .codesign/
+.flaude-routes*.json

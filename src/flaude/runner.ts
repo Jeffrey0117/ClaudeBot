@@ -4,7 +4,7 @@
  * permissions, its relay); this only carries the sentence over and the answer back.
  */
 import type { AIRunner, AIRunOptions, AIBackend } from '../ai/types.js'
-import { DoorError, type Door, type DoorConversation, type DoorEvent, type DoorImage } from './door-client.js'
+import { DoorError, type Door, type DoorAnswer, type DoorAsk, type DoorConversation, type DoorEvent, type DoorImage } from './door-client.js'
 import type { Route, RouteStore } from './routes.js'
 
 const BACKEND = 'flaude' as AIBackend
@@ -22,6 +22,8 @@ interface ActiveRun {
   accumulated: string
   cancelled: boolean
   done: boolean
+  /** Another turn was running there when this sentence was said: its text is not this chat's. */
+  foreign: boolean
   /** Events that came before the door had answered the request that began the turn. */
   early: DoorEvent[]
   timer: ReturnType<typeof setTimeout> | null
@@ -31,6 +33,8 @@ export interface FlaudeRunnerDeps {
   readonly door: Door
   readonly routes: RouteStore
   readonly readImage: (path: string) => DoorImage | null
+  /** False when the bridge is turned off in the settings: nothing is sent anywhere. */
+  readonly enabled?: () => boolean
   readonly turnTimeoutMs?: number
   readonly stopGraceMs?: number
 }
@@ -43,12 +47,19 @@ export type FlaudeRunner = AIRunner & {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
+/** Words in place of a button: a reason for no, or the reply to a question. */
+export function wordsAnswer(conv: string, ask: DoorAsk, words: string): DoorAnswer {
+  return ask.form === 'question'
+    ? { conv, ask: ask.id, choice: 'allow', answers: ask.questions.map(() => [words]) }
+    : { conv, ask: ask.id, choice: 'deny', text: words }
+}
+
 function explain(err: unknown): string {
   if (err instanceof DoorError) return `Flaude：${err.message}`
   return `Flaude 沒有回應（${err instanceof Error ? err.message.slice(0, 120) : String(err)}）。它在跑嗎？`
 }
 
-export function createFlaudeRunner({ door, routes, readImage, turnTimeoutMs = TURN_TIMEOUT_MS, stopGraceMs = STOP_GRACE_MS }: FlaudeRunnerDeps): FlaudeRunner {
+export function createFlaudeRunner({ door, routes, readImage, enabled = () => true, turnTimeoutMs = TURN_TIMEOUT_MS, stopGraceMs = STOP_GRACE_MS }: FlaudeRunnerDeps): FlaudeRunner {
   const active = new Map<string, ActiveRun>()
 
   function finish(run: ActiveRun, outcome: { answer: string } | { error: string }): void {
@@ -69,9 +80,7 @@ export function createFlaudeRunner({ door, routes, readImage, turnTimeoutMs = TU
   async function answerAsk(run: ActiveRun, now: DoorConversation, words: string): Promise<void> {
     const ask = now.ask
     if (!ask) return
-    await door.answer(ask.form === 'question'
-      ? { conv: run.conv, ask: ask.id, choice: 'allow', answers: ask.questions.map(() => [words]) }
-      : { conv: run.conv, ask: ask.id, choice: 'deny', text: words })
+    await door.answer(wordsAnswer(run.conv, ask, words))
     run.sentence = now.sentence
   }
 
@@ -83,10 +92,12 @@ export function createFlaudeRunner({ door, routes, readImage, turnTimeoutMs = TU
         run.conv = made.conv
         // A Flaude from before the door named sentences: any turn's end is taken for this one's.
         run.sentence = made.id || 'unnamed'
-        routes.setConv(run.key, made.conv)
+        // Only while the chat is still on the route this began for: it may have chosen another meanwhile.
+        if (routes.get(run.key) === route) routes.setConv(run.key, made.conv)
       } else {
         run.conv = route.conv
         const now = await door.conversation(route.conv)
+        run.foreign = now.state === 'busy'
         if (now.ask) await answerAsk(run, now, run.options.prompt)
         else run.sentence = (await door.say({ conv: route.conv, text: run.options.prompt, images })).id || 'unnamed'
       }
@@ -97,6 +108,8 @@ export function createFlaudeRunner({ door, routes, readImage, turnTimeoutMs = TU
       } else finish(run, { error: explain(err) })
       return
     }
+    // Stopped before the door had said which conversation: it is stopped now.
+    if (run.cancelled) door.stop(run.conv).catch(() => {})
     const waiting = run.early
     run.early = []
     waiting.forEach((event) => onRunEvent(run, event))
@@ -107,13 +120,14 @@ export function createFlaudeRunner({ door, routes, readImage, turnTimeoutMs = TU
     if (!run.sentence) { run.early = run.early.concat(event); return }
     if (text(event.data.conv) !== run.conv) return
     if (event.type === 'answer') {
+      if (run.foreign) return
       const piece = text(event.data.text)
       run.accumulated = (run.accumulated + piece).slice(-MAX_ACCUMULATED)
       run.options.onTextDelta(piece, run.accumulated)
     } else if (event.type === 'turn') {
       const sentence = text(event.data.sentence)
       // Another turn was running there (begun at the page): its end is not this sentence's answer.
-      if (sentence && sentence !== run.sentence && !run.cancelled) { run.accumulated = ''; return }
+      if (sentence && sentence !== run.sentence && !run.cancelled) { run.foreign = false; run.accumulated = ''; return }
       finish(run, { answer: text(event.data.answer) || run.accumulated })
     }
   }
@@ -132,10 +146,11 @@ export function createFlaudeRunner({ door, routes, readImage, turnTimeoutMs = TU
 
     run(options: AIRunOptions): void {
       const key = options.projectPath
+      if (!enabled()) { options.onError('Flaude 的門沒有設定（FLAUDE_DOOR_URL），這句沒有送出去。用 /projects 選回專案，或用 /chat。'); return }
       const route = routes.get(key)
       if (!route || route.off) { options.onError('還沒選 Flaude 的對話。用 /flaude 選一場，或開新的。'); return }
       if (active.has(key)) { options.onError('上一句還在跑，等它回完，或用 ! 開頭取消它。'); return }
-      const run: ActiveRun = { key, options, startedAt: Date.now(), conv: '', sentence: '', accumulated: '', cancelled: false, done: false, early: [], timer: null }
+      const run: ActiveRun = { key, options, startedAt: Date.now(), conv: '', sentence: '', accumulated: '', cancelled: false, done: false, foreign: false, early: [], timer: null }
       run.timer = setTimeout(() => finish(run, { error: 'Flaude 這一輪太久沒有結束，先不等了。它可能還在跑：用 /flaude 看。' }), turnTimeoutMs)
       run.timer.unref?.()
       active.set(key, run)

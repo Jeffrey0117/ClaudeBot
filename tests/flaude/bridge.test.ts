@@ -4,14 +4,16 @@ import { createFlaudeRunner } from '../../src/flaude/runner.js'
 import { createRouteStore, routeKey, isFlaudePath, parseRouteKey } from '../../src/flaude/routes.js'
 import { fakeDoor, fakeSender, ask, row, tick } from './fakes.js'
 
-function setup({ notifyChat = 7 as number | null } = {}) {
+const run = (t: ReturnType<typeof setup>, key: string): void => t.runner.run({ prompt: 'x', projectPath: key, model: 'door', sessionId: null, imagePaths: [], onTextDelta: () => {}, onToolUse: () => {}, onResult: () => {}, onError: () => {} })
+
+function setup({ notifyChat = 7 as number | null, allowed = (_chatId: number) => true } = {}) {
   const f = fakeDoor()
   const s = fakeSender()
   const routes = createRouteStore()
   const runner = createFlaudeRunner({ door: f.door, routes, readImage: () => null })
   const picked: Array<[string, number]> = []
   const bridge = createBridge({
-    door: f.door, routes, runner, sender: s, notifyChat, upTtlMs: 0,
+    door: f.door, routes, runner, sender: s, notifyChat, upTtlMs: 0, allowed,
     select: (chatId) => { picked.push(['select', chatId]) },
     restore: (chatId) => { picked.push(['restore', chatId]) },
     current: () => ({ project: { name: 'old', path: 'C:\\old' }, ai: { backend: 'claude', model: 'sonnet' } }),
@@ -55,8 +57,12 @@ describe('flaude bridge: choosing', () => {
     expect(t.picked).toEqual([['select', 7]])
     expect(t.named('read')).toEqual(['c-aaaaaaaaaaaa'])
     const projects = await t.bridge.onCallback(7, undefined, 'fl:proj')
-    expect(t.s.data(projects ?? undefined)).toEqual(['fl:p:0', 'fl:p:1'])
-    const work = await t.bridge.onCallback(7, undefined, 'fl:p:1')
+    const [, blog] = t.s.data(projects ?? undefined)
+    expect(blog).toMatch(/^fl:p:[0-9a-f]{8}$/)
+    // The list changed under an old menu: its button still means the project it named.
+    t.state.projects = [{ name: 'new', cwd: 'C:\\code\\new' }, ...t.state.projects]
+    await t.bridge.onCallback(7, undefined, 'fl:proj')
+    const work = await t.bridge.onCallback(7, undefined, blog)
     expect(work?.text).toMatch(/blog/)
     expect(t.routes.get('flaude:7')).toMatchObject({ conv: null, project: 'blog', prev: { project: { name: 'old' } } })
     await t.bridge.onCallback(7, undefined, 'fl:new')
@@ -82,9 +88,14 @@ describe('flaude bridge: what claude asks', () => {
     const done = await t.bridge.onCallback(42, undefined, t.s.data(t.s.last())[0])
     expect(t.named('answer')).toEqual([{ conv: 'c-aaaaaaaaaaaa', ask: 'r1', choice: 'allow' }])
     expect(done?.text).toMatch(/允許/)
+    // A press on the buttons of an earlier question does not answer the one that is open now.
+    t.state.convs['c-aaaaaaaaaaaa'] = { ask: ask({ id: 'r-later', detail: 'rm -rf build' }) }
+    const stale = await t.bridge.onCallback(42, undefined, t.s.data(t.s.last())[0])
+    expect(stale?.text).toMatch(/不是.*那一個/)
+    expect(t.named('answer').length).toBe(1)
     // A press on a question that is no longer open says so and answers nothing.
     t.state.convs['c-aaaaaaaaaaaa'] = { ask: null }
-    const late = await t.bridge.onCallback(42, undefined, 'fl:a:c-aaaaaaaaaaaa:n')
+    const late = await t.bridge.onCallback(42, undefined, t.s.data(t.s.last())[2])
     expect(late?.text).toMatch(/已經/)
     expect(t.named('answer').length).toBe(1)
   })
@@ -98,7 +109,7 @@ describe('flaude bridge: what claude asks', () => {
     expect(t.s.last().text).toMatch(/哪個顏色？[\s\S]*紅：熱/)
     expect(t.s.labels(t.s.last())).toEqual([['紅'], ['藍'], ['不回答']])
     t.state.convs['c-aaaaaaaaaaaa'] = { ask: question }
-    await t.bridge.onCallback(7, undefined, 'fl:o:c-aaaaaaaaaaaa:1')
+    await t.bridge.onCallback(7, undefined, t.s.data(t.s.last())[1])
     expect(t.named('answer')[0]).toEqual({ conv: 'c-aaaaaaaaaaaa', ask: 'r2', choice: 'allow', answers: [['藍']] })
     t.emit('waiting', { conv: 'c-aaaaaaaaaaaa', name: '部署', kind: 'work', ask: ask({ form: 'plan', tool: 'ExitPlanMode', plan: '1. 改 a\n2. 測' }) })
     await tick()
@@ -192,5 +203,30 @@ describe('flaude bridge: when Flaude is not running', () => {
     expect(await t.bridge.gate(8, undefined, { onFlaude: false, defaultOn: true })).toBe('none')
     t.state.up = false
     expect(await t.bridge.gate(9, undefined, { onFlaude: false, defaultOn: true })).toBe('none')
+  })
+})
+
+describe('flaude bridge: review findings', () => {
+  it('words typed while this chat\'s own turn waits on a question answer it at once, not after the turn', async () => {
+    const t = setup()
+    t.routes.set('flaude:7', { conv: 'c-1', project: '', name: 'n', prev: null })
+    expect(await t.bridge.typed(7, undefined, '綠色')).toBe(null)
+    run(t, 'flaude:7')
+    await tick()
+    expect(await t.bridge.typed(7, undefined, '還沒問')).toBe(null)
+    t.state.convs['c-1'] = { ask: ask({ id: 'r2', form: 'question', questions: [{ question: '哪個？', header: '', multi: false, options: [] }] }) }
+    expect((await t.bridge.typed(7, undefined, '綠色'))?.text).toMatch(/綠色/)
+    expect(t.named('answer')).toEqual([{ conv: 'c-1', ask: 'r2', choice: 'allow', answers: [['綠色']] }])
+    expect(await t.bridge.typed(7, undefined, '!換一個做法')).toBe(null)
+  })
+
+  it('an account that may only use a paired machine gets nothing of Flaude', async () => {
+    const t = setup({ allowed: (chatId) => chatId !== 66 })
+    expect((await t.bridge.picker(66)).buttons).toBeUndefined()
+    expect((await t.bridge.onCallback(66, undefined, 'fl:new'))?.text).toMatch(/不能用/)
+    expect(t.routes.get('flaude:66')).toBeUndefined()
+    expect(await t.bridge.gate(66, undefined, { onFlaude: false, defaultOn: true })).toBe('none')
+    expect((await t.bridge.today('x', 66)).text).toMatch(/不能用/)
+    expect(t.named('dayAdd')).toEqual([])
   })
 })

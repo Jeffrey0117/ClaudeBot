@@ -8,6 +8,7 @@ import type { BotContext } from '../types/context.js'
 import { env } from '../config/env.js'
 import { getUserState, setUserProject, setUserAI, clearUserState } from '../bot/state.js'
 import { getThreadId } from '../utils/callback-helpers.js'
+import { isRemoteOnly } from '../auth/auth-service.js'
 import { routeKey, isFlaudePath } from './routes.js'
 import { door, routes, flaudeRunner, flaudeEnabled, NOT_SET } from './backend.js'
 import { createBridge, type Outgoing } from './bridge.js'
@@ -24,6 +25,8 @@ export function registerFlaude(bot: Telegraf<BotContext>): void {
   const made = createBridge({
     door, routes, runner: flaudeRunner,
     notifyChat: env.ADMIN_CHAT_ID ?? null,
+    // Flaude runs on this machine: an account limited to a paired machine does not reach it.
+    allowed: (chatId) => !isRemoteOnly(chatId),
     sender: { send: async (chatId, out, threadId) => { await bot.telegram.sendMessage(chatId, out.text, { ...(threadId ? { message_thread_id: threadId } : {}), ...keyboard(out) }) } },
     select: (chatId, threadId) => {
       const key = routeKey(chatId, threadId)
@@ -52,6 +55,9 @@ export function registerFlaude(bot: Telegraf<BotContext>): void {
       const result = await made.gate(chatId, threadId, { onFlaude: selected ? isFlaudePath(selected.path) : false, defaultOn })
       if (result === 'fallback') await ctx.reply('Flaude 沒在跑，這句先照原本的方式處理。它回來之後會自動接回去。')
       if (result === 'resumed') await ctx.reply('Flaude 回來了，接回去。')
+      // Words for a question this chat's own turn is waiting on are answered here, not queued behind it.
+      const answered = 'text' in msg ? await made.typed(chatId, threadId, msg.text) : null
+      if (answered) { await ctx.reply(answered.text); return undefined }
     } catch (err) {
       console.error('[flaude] gate failed:', err instanceof Error ? err.message : err)
     }
@@ -75,7 +81,7 @@ export async function flaudeCommand(ctx: BotContext): Promise<void> {
 export async function todayCommand(ctx: BotContext): Promise<void> {
   if (!bridge) { await ctx.reply(NOT_SET); return }
   const typed = ctx.message && 'text' in ctx.message ? ctx.message.text.replace(/^\/\S+\s*/, '') : ''
-  await show(ctx, await bridge.today(typed))
+  await show(ctx, await bridge.today(typed, ctx.chat?.id))
 }
 
 /** @returns whether the press was one of Flaude's buttons (and has been handled) */

@@ -5,7 +5,8 @@
  */
 import type { Door, DoorAsk, DoorEvent, DoorRow } from './door-client.js'
 import { routeKey, parseRouteKey, type RouteStore, type Selection } from './routes.js'
-import type { FlaudeRunner } from './runner.js'
+import { createHash } from 'node:crypto'
+import { wordsAnswer, type FlaudeRunner } from './runner.js'
 
 export interface Button { readonly text: string; readonly data: string }
 export interface Outgoing { readonly text: string; readonly buttons?: ReadonlyArray<readonly Button[]> }
@@ -24,6 +25,8 @@ export interface BridgeDeps {
   readonly restore: (chatId: number, threadId: number | undefined, prev: Selection | null) => void
   /** What the chat has selected now, when that is not Flaude. */
   readonly current: (chatId: number, threadId: number | undefined) => Selection
+  /** Whether this chat may use what runs on this machine (an account limited to a paired machine may not). */
+  readonly allowed?: (chatId: number) => boolean
   readonly upTtlMs?: number
 }
 
@@ -37,26 +40,31 @@ const clip = (value: string, max: number): string => (value.length > max ? `${va
 const plain = (value: string): string => value.replace(/\*\*|__|`/g, '')
 const lead = (answer: string): string => clip(plain(answer.trim().split(/\n\s*\n/)[0] ?? ''), LEAD)
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+/** A few letters that stand for a longer name in a button (a button's data is at most 64 bytes). */
+const mark = (value: string): string => createHash('sha1').update(value).digest('hex').slice(0, 8)
+const REFUSED: Outgoing = { text: '這個帳號不能用這台電腦上的 Flaude。' }
 
 /** What claude asks, as a message with buttons. Buttons carry only the conversation: the question is read again when pressed. */
 export function askMessage(conv: string, name: string, ask: DoorAsk): Outgoing {
-  const no = (label: string): Button => ({ text: label, data: `fl:a:${conv}:n` })
+  // Each button names the question it was shown for: pressed later, it cannot answer another one.
+  const q = mark(ask.id)
+  const no = (label: string): Button => ({ text: label, data: `fl:a:${conv}:n:${q}` })
   if (ask.form === 'plan') {
-    return { text: `「${name}」的計畫，要照這個做嗎？\n\n${clip(ask.plan, PLAN)}`, buttons: [[{ text: '照這個做', data: `fl:a:${conv}:y` }, no('還不行')]] }
+    return { text: `「${name}」的計畫，要照這個做嗎？\n\n${clip(ask.plan, PLAN)}`, buttons: [[{ text: '照這個做', data: `fl:a:${conv}:y:${q}` }, no('還不行')]] }
   }
   if (ask.form === 'question') {
     const only = ask.questions.length === 1 && !ask.questions[0].multi ? ask.questions[0] : null
     if (!only) return { text: `「${name}」問了 ${ask.questions.length} 題（或可以複選），這種要到 Flaude 的頁面回答。`, buttons: [[no('不回答')]] }
     const described = only.options.filter((option) => option.description).map((option) => `${option.label}：${option.description}`).join('\n')
     return { text: `「${name}」問：${only.question}${described ? `\n\n${described}` : ''}\n\n（也可以直接打字回答）`,
-      buttons: [...only.options.map((option, i) => [{ text: clip(option.label, 40), data: `fl:o:${conv}:${i}` }]), [no('不回答')]] }
+      buttons: [...only.options.map((option, i) => [{ text: clip(option.label, 40), data: `fl:o:${conv}:${i}:${q}` }]), [no('不回答')]] }
   }
   const what = [ask.summary, clip(ask.detail, DETAIL)].filter(Boolean).join('\n')
-  return { text: `「${name}」要用 ${ask.tool}：\n${what}`, buttons: [[{ text: '允許', data: `fl:a:${conv}:y` },
-    ...(ask.always ? [{ text: `允許，${ask.always}`, data: `fl:a:${conv}:a` }] : []), no('不允許')]] }
+  return { text: `「${name}」要用 ${ask.tool}：\n${what}`, buttons: [[{ text: '允許', data: `fl:a:${conv}:y:${q}` },
+    ...(ask.always ? [{ text: `允許，${ask.always}`, data: `fl:a:${conv}:a:${q}` }] : []), no('不允許')]] }
 }
 
-export function createBridge({ door, routes, runner, sender, notifyChat, select, restore, current, upTtlMs = 3000 }: BridgeDeps) {
+export function createBridge({ door, routes, runner, sender, notifyChat, select, restore, current, allowed = () => true, upTtlMs = 3000 }: BridgeDeps) {
   let stream: { close(): void } | null = null
   let startedSeen = 0
   let othersMoved = false
@@ -79,7 +87,8 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
     select(chatId, threadId)
   }
 
-  async function picker(_chatId: number): Promise<Outgoing> {
+  async function picker(chatId: number): Promise<Outgoing> {
+    if (!allowed(chatId)) return REFUSED
     let rows: readonly DoorRow[]
     try { rows = (await door.inbox()).rows } catch { return { text: 'Flaude 沒有回應。它在跑嗎？' } }
     const order = { asking: 0, unread: 1, busy: 2, idle: 3 }
@@ -107,12 +116,13 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
   async function projectList(chatId: number, threadId: number | undefined): Promise<Outgoing> {
     const names = (await door.projects()).projects.filter((project) => !project.home).slice(0, 12).map((project) => project.name)
     projectLists = { ...projectLists, [routeKey(chatId, threadId)]: names }
-    return { text: '到哪個專案做事？下一句話會在那裡開一場新的。', buttons: names.map((name, i) => [{ text: name, data: `fl:p:${i}` }]) }
+    return { text: '到哪個專案做事？下一句話會在那裡開一場新的。', buttons: names.map((name) => [{ text: name, data: `fl:p:${mark(name)}` }]) }
   }
 
-  async function answerAsk(conv: string, choice: string): Promise<Outgoing> {
+  async function answerAsk(conv: string, choice: string, shownFor: string): Promise<Outgoing> {
     const one = await door.conversation(conv)
     if (!one.ask) return { text: '這個問題已經回答過了，或那一輪已經結束。' }
+    if (mark(one.ask.id) !== shownFor) return { text: '現在等著的已經不是當時那一個問題了，這個按鈕不算數。新的問題在下面那則訊息。' }
     const option = /^o(\d+)$/.exec(choice)
     if (option) {
       const label = one.ask.questions[0]?.options[Number(option[1])]?.label
@@ -137,21 +147,22 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
   /** @returns what to show in place of the buttons, or null when the press is not Flaude's */
   async function onCallback(chatId: number, threadId: number | undefined, data: string): Promise<Outgoing | null> {
     if (!data.startsWith('fl:')) return null
-    const [, verb, a, b] = data.split(':')
+    if (!allowed(chatId)) return REFUSED
+    const [, verb, a, b, c] = data.split(':')
     try {
       if (verb === 'c' && a) return await choose(chatId, threadId, a)
       if (verb === 'new') { routeTo(chatId, threadId, { conv: null, project: '', name: '新聊天' }); return { text: '好，下一句話會在 Flaude 開一場新聊天。' } }
       if (verb === 'proj') return await projectList(chatId, threadId)
       if (verb === 'p') {
-        const name = (projectLists[routeKey(chatId, threadId)] ?? [])[Number(a)]
+        const name = (projectLists[routeKey(chatId, threadId)] ?? []).find((one) => mark(one) === a)
         if (!name) return { text: '這份專案清單過期了，再按一次 /flaude。' }
         routeTo(chatId, threadId, { conv: null, project: name, name })
         return { text: `好，下一句話會在 ${name} 開一場做事的對話。` }
       }
       if (verb === 'off') return leave(chatId, threadId)
-      if (verb === 'a' && a && b) return await answerAsk(a, b)
-      if (verb === 'o' && a && b) return await answerAsk(a, `o${b}`)
-      if (verb === 'd' && a) { await door.dayDone({ line: a }); return await today('') }
+      if (verb === 'a' && a && b) return await answerAsk(a, b, c ?? '')
+      if (verb === 'o' && a && b) return await answerAsk(a, `o${b}`, c ?? '')
+      if (verb === 'd' && a) { await door.dayDone({ line: a }); return await today('', chatId) }
       return { text: '這個按鈕我看不懂。' }
     } catch (err) {
       return { text: `沒有成功：${err instanceof Error ? err.message.slice(0, 200) : String(err)}` }
@@ -159,7 +170,8 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
   }
 
   /** Today's board as text, with a button to finish each line that is not; with words, a line is added first. */
-  async function today(add: string): Promise<Outgoing> {
+  async function today(add: string, chatId?: number): Promise<Outgoing> {
+    if (chatId !== undefined && !allowed(chatId)) return REFUSED
     try {
       if (add.trim()) await door.dayAdd(add.trim())
       const day = await door.day()
@@ -219,6 +231,7 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
   async function gate(chatId: number, threadId: number | undefined, { onFlaude, defaultOn }: { onFlaude: boolean; defaultOn: boolean }): Promise<GateResult> {
     const key = routeKey(chatId, threadId)
     const route = routes.get(key)
+    if (!allowed(chatId)) return 'none'
     if (!onFlaude && !route?.parked && !(defaultOn && !route)) return 'none'
     const running = await isUp()
     if (onFlaude) {
@@ -233,7 +246,25 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
     return 'default'
   }
 
+  /**
+   * Words typed while this chat's own turn waits on a question are its answer, given at once: the queue
+   * would hold them until the turn ends, and the turn cannot end before it is answered.
+   * @returns what to tell the chat, or null when the words are an ordinary sentence
+   */
+  async function typed(chatId: number, threadId: number | undefined, words: string): Promise<Outgoing | null> {
+    const key = routeKey(chatId, threadId)
+    const conv = routes.get(key)?.conv
+    if (!conv || !words.trim() || words.startsWith('!') || !runner.isRunning(key)) return null
+    try {
+      const one = await door.conversation(conv)
+      if (!one.ask) return null
+      await door.answer(wordsAnswer(conv, one.ask, words.trim()))
+      return { text: one.ask.form === 'question' ? `回答了：${clip(words.trim(), 80)}` : `沒有同意，並告訴它：${clip(words.trim(), 80)}` }
+    } catch { return null }
+  }
+
   return {
+    typed,
     picker,
     onCallback,
     today,
