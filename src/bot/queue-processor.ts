@@ -661,7 +661,7 @@ export function setupQueueProcessor(bot: Telegraf<BotContext>): void {
 
     // One-time warning if project has no CLAUDE.md (slows down Claude significantly)
     // Skip for remote paths (remote:label) — CLAUDE.md is on the remote machine
-    const isRemote = item.project.path.startsWith('remote:')
+    const isRemote = item.project.path.startsWith('remote:') || item.project.path.startsWith('flaude:')
     if (!isDashboard && !isRemote && !claudeMdWarned.has(item.project.path)) {
       claudeMdWarned.add(item.project.path)
       const hasClaude = existsSync(path.join(item.project.path, 'CLAUDE.md'))

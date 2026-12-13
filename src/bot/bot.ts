@@ -66,6 +66,7 @@ import { channelCommand } from './commands/channel.js'
 import { sniffCommand } from './commands/sniff.js'
 import { usCommand } from './commands/us.js'
 import { igdlCommand } from './commands/igdl.js'
+import { registerFlaude, flaudeCommand, todayCommand, handleFlaudeCallback } from '../flaude/index.js'
 import { messageHandler } from './handlers/message-handler.js'
 import { callbackHandler } from './handlers/callback-handler.js'
 import { photoHandler, documentHandler } from './handlers/photo-handler.js'
@@ -188,6 +189,8 @@ const CORE_COMMAND_TABLE: readonly CoreCommand[] = [
   { command: 'channel', handler: channelCommand, description: '切換 channel session 模式 (on/off/status)' },
   { command: 'sniff', handler: sniffCommand, description: '抓網頁背後的 JSON API' },
   { command: 'us', handler: usCommand, description: '跑油猴腳本（注入+下載）' },
+  { command: 'flaude', handler: flaudeCommand, description: '接到 Flaude 的對話（選一場、開新的）' },
+  { command: 'today', handler: todayCommand, description: 'Flaude 今天的結果板（後面加字 = 寫一條）' },
   { command: 'igdl', handler: igdlCommand, description: '下載 IG 貼文/Reel（貼連結即可）' },
   // Not advertised on purpose: auth/lifecycle plumbing and numbered aliases.
   { command: 'start', handler: startCommand },
@@ -273,6 +276,9 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
     }
     return next()
   })
+
+  // Flaude: fall back when it is not running, before any handler reads the chat's selection
+  registerFlaude(bot)
 
   // Core commands — register with Telegraf AND populate handler map for @cmd dispatch
   for (const { command, handler } of CORE_COMMAND_TABLE) {
@@ -361,6 +367,9 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
     // CloudPipe ops callbacks (cp_restart / cp_rollback / cp_fix / cp_cancel)
     const opsHandled = await handleOpsCallback(ctx, data)
     if (opsHandled) return
+
+    const flaudeHandled = await handleFlaudeCallback(ctx, data)
+    if (flaudeHandled) return
 
     const pluginHandled = await dispatchPluginCallback(ctx, data)
     if (pluginHandled) return

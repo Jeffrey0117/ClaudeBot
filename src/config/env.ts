@@ -150,6 +150,17 @@ const envSchema = z.object({
       }
       return map
     }),
+  /** Flaude's door on this machine (http://127.0.0.1:<port>). Empty leaves the Flaude bridge off.
+   *  See docs/flaude-door.md. */
+  FLAUDE_DOOR_URL: z.string().default(''),
+  /** Flaude's data folder, where its door.token is. Empty means ~/.flaude. */
+  FLAUDE_DATA_DIR: z.string().default(''),
+  /** "true": a private chat that never chose goes to Flaude by itself while Flaude is running.
+   *  Set it only in the env file of the bot that should behave so. */
+  FLAUDE_DEFAULT: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((val) => val === 'true'),
   /** Better Agent Terminal (BAT) remote host, for the `bat-remote` AI backend.
    *  All optional — the backend errors clearly at run time if URL/token/
    *  fingerprint are unset. See docs/bat-remote-protocol.md. */

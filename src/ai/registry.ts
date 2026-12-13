@@ -4,6 +4,7 @@ import { geminiRunner } from './gemini-runner.js'
 import { codexRunner } from './codex-runner.js'
 import { channelRunner } from './channel/channel-runner.js'
 import { batRemoteRunner } from './bat-remote/index.js'
+import { flaudeRunner } from '../flaude/backend.js'
 
 const runners = new Map<AIBackend, AIRunner>()
 
@@ -53,3 +54,4 @@ registerRunner(geminiRunner)
 registerRunner(codexRunner)
 registerRunner(channelRunner)
 registerRunner(batRemoteRunner)
+registerRunner(flaudeRunner)

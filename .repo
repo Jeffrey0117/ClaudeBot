@@ -10,6 +10,7 @@
     "build": "npm run build"
   },
   "uses": [
-    "cloudpipe"
+    "cloudpipe",
+    "flaude"
   ]
 }

@@ -1,4 +1,4 @@
-export type AIBackend = 'claude' | 'gemini' | 'codex' | 'channel' | 'bat-remote' | 'auto'
+export type AIBackend = 'claude' | 'gemini' | 'codex' | 'channel' | 'bat-remote' | 'flaude' | 'auto'
 
 export interface AIModelSelection {
   readonly backend: AIBackend

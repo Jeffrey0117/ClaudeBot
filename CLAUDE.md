@@ -23,6 +23,7 @@ src/
   utils/          ← Directives, choice detector, pipe executor
   dashboard/      ← Web dashboard (heartbeat, runner tracker)
   jarvis/         ← Voice UI: red-dot page (:3106), speech in/out via admin-chat session
+  flaude/         ← Flaude bridge: the `flaude` backend through Flaude's local door (docs/flaude-door.md)
   mcp/            ← MCP server integration
   types/          ← Shared TypeScript types
 ```

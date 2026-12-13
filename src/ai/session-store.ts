@@ -149,7 +149,7 @@ function forgetStats(key: string): void {
 }
 
 // Known AI backends for key format validation
-const KNOWN_BACKENDS = new Set(['claude', 'gemini', 'codex', 'channel', 'bat-remote'])
+const KNOWN_BACKENDS = new Set(['claude', 'gemini', 'codex', 'channel', 'bat-remote', 'flaude'])
 
 /**
  * Canonical spelling of the project part of a session key.

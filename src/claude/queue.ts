@@ -1,6 +1,7 @@
 import type { QueueItem } from '../types/index.js'
 import { acquireLock, releaseLock, waitForLock } from './file-lock.js'
 import { isRemotePath } from '../remote/pairing-store.js'
+import { isFlaudePath } from '../flaude/routes.js'
 import { env } from '../config/env.js'
 
 type ProcessFn = (item: QueueItem) => Promise<void>
@@ -225,7 +226,8 @@ async function processNext(projectPath: string): Promise<void> {
   }
 
   // Remote paths don't need cross-process file locks — each bot has its own pairing
-  const needsLock = !isRemotePath(projectPath)
+  // Nor does a chat's Flaude route: it is not a folder, and Flaude keeps its own conversations in order.
+  const needsLock = !isRemotePath(projectPath) && !isFlaudePath(projectPath)
   let slotHeld = false
 
   try {
