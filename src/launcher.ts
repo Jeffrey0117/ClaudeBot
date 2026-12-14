@@ -478,7 +478,10 @@ for (const envFile of filesToLaunch) {
 // --- P1: Watchdog — kill stale bots whose heartbeat stopped updating ---
 
 const WATCHDOG_INTERVAL_MS = 10_000
-const HEARTBEAT_STALE_MS = 30_000
+// 120s (was 30s): 2026-12-13/14 the main bot was killed 25 times for 30–77s stalls,
+// each kill cutting off a reply in progress. A bot that is truly hung is still
+// restarted; one that pauses for under two minutes is left to finish.
+const HEARTBEAT_STALE_MS = 120_000
 const STARTUP_GRACE_MS = 60_000  // Don't check heartbeat until bot has had time to start
 const heartbeatDir = path.join(root, 'data', 'heartbeat')
 
