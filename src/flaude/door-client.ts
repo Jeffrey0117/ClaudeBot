@@ -34,12 +34,29 @@ export interface DoorAsk {
   readonly questions: readonly DoorQuestion[]
 }
 
+/** A piece of work handed over (交辦): it goes on by itself, waits on the person, or is done for review. */
+export interface DoorJob {
+  readonly state: 'run' | 'wait' | 'review'
+  readonly goal: string
+  readonly criteria: readonly string[]
+  readonly not: string
+  readonly done: ReadonlyArray<{ readonly text: string; readonly ok: boolean }> | null
+  readonly decisions: ReadonlyArray<{ readonly text: string; readonly vetoed: boolean }>
+  readonly acts: number
+  readonly auto: number
+  readonly worked: string
+  /** When it was handed over: one piece of work told from the next in the same conversation. */
+  readonly since?: number
+}
+
 export interface DoorConversation extends DoorRow {
   readonly cwd: string
   readonly said: string
   readonly sentence: string
   readonly answer: string
   readonly ask: DoorAsk | null
+  /** Absent from a Flaude older than the door's job route. */
+  readonly job?: DoorJob | null
 }
 
 export interface DoorLine {
@@ -83,6 +100,8 @@ export interface Door {
   stop(conv: string): Promise<{ stopped: boolean }>
   read(conv: string): Promise<{ ok: boolean }>
   answer(reply: DoorAnswer): Promise<{ ok: boolean }>
+  /** 收下 (take), 結束 (end) or 否決 one of its own decisions (veto, by its index) on a piece of work handed over. */
+  job(conv: string, act: 'take' | 'end' | 'veto', index?: number): Promise<{ ok: boolean }>
   dayAdd(text: string): Promise<{ ok: boolean; id: string }>
   dayDone(which: { line: string; done?: boolean }): Promise<{ ok: boolean }>
   events(onEvent: (event: DoorEvent) => void, opts?: { onDown?: (err: Error) => void; retryMs?: number }): { close(): void }
@@ -172,6 +191,7 @@ export function createDoorClient({ base, tokenFile, timeoutMs = TIMEOUT_MS }: Do
     stop: (conv) => call('stop', { conv }),
     read: (conv) => call('read', { conv }),
     answer: (reply) => call('answer', reply),
+    job: (conv, act, index) => call('job', index === undefined ? { conv, act } : { conv, act, index }),
     dayAdd: (text) => call('day/add', { text }),
     dayDone: (which) => call('day/done', which),
     events,

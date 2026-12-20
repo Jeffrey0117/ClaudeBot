@@ -3,10 +3,11 @@
  * button press does, what Flaude's events become, and what happens when Flaude is not running. The bot
  * wires it to Telegraf (index.ts); a harness can drive it with a fake sender.
  */
-import type { Door, DoorAsk, DoorEvent, DoorRow } from './door-client.js'
+import type { Door, DoorAsk, DoorEvent, DoorJob, DoorRow } from './door-client.js'
 import { routeKey, parseRouteKey, type RouteStore, type Selection } from './routes.js'
 import { createHash } from 'node:crypto'
 import { wordsAnswer, type FlaudeRunner } from './runner.js'
+import { jobMessage, jobPress } from './jobs.js'
 
 export interface Button { readonly text: string; readonly data: string }
 export interface Outgoing { readonly text: string; readonly buttons?: ReadonlyArray<readonly Button[]> }
@@ -70,6 +71,9 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
   let othersMoved = false
   let up: { at: number; value: boolean } | null = null
   let projectLists: Record<string, readonly string[]> = {}
+  // Pieces of work handed over, by conversation: where each was last told to be. While one runs by itself its
+  // rounds are not told one by one; the round that made it wait or finish was told as the job's own message.
+  let jobs: Record<string, DoorJob['state']> = {}
 
   async function isUp(): Promise<boolean> {
     if (up && Date.now() - up.at < upTtlMs) return up.value
@@ -163,6 +167,8 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
       if (verb === 'a' && a && b) return await answerAsk(a, b, c ?? '')
       if (verb === 'o' && a && b) return await answerAsk(a, `o${b}`, c ?? '')
       if (verb === 'd' && a) { await door.dayDone({ line: a }); return await today('', chatId) }
+      const pressed = await jobPress(door, verb, a ?? '', b ?? '', c ?? '')
+      if (pressed) return pressed
       return { text: '這個按鈕我看不懂。' }
     } catch (err) {
       return { text: `沒有成功：${err instanceof Error ? err.message.slice(0, 200) : String(err)}` }
@@ -213,8 +219,14 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
     } else if (event.type === 'waiting' && event.data.ask) {
       othersMoved = othersMoved || !waitedOn
       tell(audience(conv), askMessage(conv, name, event.data.ask as DoorAsk))
+    } else if (event.type === 'job' && event.data.job) {
+      const job = event.data.job as DoorJob
+      jobs = { ...jobs, [conv]: job.state }
+      const out = jobMessage(conv, name, job, text(event.data.words))
+      if (out) tell(audience(conv), out)
     } else if (event.type === 'turn' && !waitedOn) {
       othersMoved = true
+      if (jobs[conv]) { turnOfJob(conv, name, text(event.data.answer)); return }
       tell(audience(conv), { text: `「${name}」回了：${lead(text(event.data.answer)) || '（沒有文字）'}`, buttons: [[{ text: '接這一場', data: `fl:c:${conv}` }]] })
     } else if (event.type === 'quiet') {
       if (othersMoved) tell(owner(), { text: 'Flaude 的對話都停了。' })
@@ -222,6 +234,20 @@ export function createBridge({ door, routes, runner, sender, notifyChat, select,
     } else if (event.type === 'check') {
       tell(owner(), { text: `今天在場 ${Number(event.data.hours)} 小時了，完成 ${Number(event.data.done)}/${Number(event.data.total)}。方向還對嗎？ /today 看全部` })
     }
+  }
+
+  /**
+   * A round ended in a conversation known to hold a piece of work: not told while the work goes on or was just
+   * told as waiting or done. One whose work was taken or ended meanwhile (at the page) is told as any other.
+   */
+  function turnOfJob(conv: string, name: string, answer: string): void {
+    const told = (): void => {
+      const { [conv]: over, ...rest } = jobs
+      jobs = rest
+      tell(audience(conv), { text: `「${name}」回了：${lead(answer) || '（沒有文字）'}`, buttons: [[{ text: '接這一場', data: `fl:c:${conv}` }]] })
+    }
+    // Not read: told as any answer, rather than an answer lost.
+    door.conversation(conv).then((one) => { if (!one.job) told() }, told)
   }
 
   /**

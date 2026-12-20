@@ -39,6 +39,11 @@ stays off; the bot starts as usual.
 - Notices: an answer in a conversation this chat is not waiting on, a question waiting, everything
   quiet, the four-hour check, Flaude started again. They go to the chat on that conversation, else to
   `ADMIN_CHAT_ID`.
+- 交辦 (a piece of work handed over in Flaude, "do it to the end"): the chat hears only when it began,
+  when it stops on something only the person decides (`可以` / `不行` / take the conversation over), and
+  when it is done (what it checked, ✓ or ✗; what it decided by itself, each with `否決`; `收下` or
+  `結束`). The rounds it runs by itself in between are not told one by one. Needs a Flaude whose door has
+  the `job` event and route (`src/flaude/jobs.ts`).
 - `/today`: Flaude's board for the day, with a button to finish each line; `/today some words` writes
   a line first.
 

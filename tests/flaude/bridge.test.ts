@@ -3,6 +3,8 @@ import { createBridge } from '../../src/flaude/bridge.js'
 import { createFlaudeRunner } from '../../src/flaude/runner.js'
 import { createRouteStore, routeKey, isFlaudePath, parseRouteKey } from '../../src/flaude/routes.js'
 import { fakeDoor, fakeSender, ask, row, tick } from './fakes.js'
+import { jobMessage, YES } from '../../src/flaude/jobs.js'
+import type { DoorJob } from '../../src/flaude/door-client.js'
 
 const run = (t: ReturnType<typeof setup>, key: string): void => t.runner.run({ prompt: 'x', projectPath: key, model: 'door', sessionId: null, imagePaths: [], onTextDelta: () => {}, onToolUse: () => {}, onResult: () => {}, onError: () => {} })
 
@@ -228,5 +230,92 @@ describe('flaude bridge: review findings', () => {
     expect(await t.bridge.gate(66, undefined, { onFlaude: false, defaultOn: true })).toBe('none')
     expect((await t.bridge.today('x', 66)).text).toMatch(/不能用/)
     expect(t.named('dayAdd')).toEqual([])
+  })
+})
+
+describe('flaude bridge: 交辦 from Telegram', () => {
+  const C = 'c-cccccccccccc'
+  const job = (over: Partial<DoorJob> = {}): DoorJob => ({ state: 'run', goal: '報表可以匯出', criteria: [], not: '', done: null, decisions: [], acts: 1, auto: 0, worked: '3 分', since: 111, ...over })
+  /** The data of the button with this label in the message made for that work. */
+  const button = (made: DoorJob, label: string): string => (jobMessage(C, '報表', made, '')?.buttons ?? []).flat().find((one) => one.text.startsWith(label))?.data ?? ''
+
+  it('a piece of work is told when it begins, waits and is done; its rounds in between are not told one by one', async () => {
+    const t = setup()
+    t.emit('job', { conv: C, name: '報表', kind: 'work', job: job(), words: '' })
+    await tick()
+    expect(t.s.last().text).toMatch(/^🔧 交辦中 · 報表\n目的：報表可以匯出/)
+    const before = t.s.sent.length
+    t.state.convs[C] = { name: '報表', job: job() }
+    t.emit('turn', { conv: C, name: '報表', kind: 'work', sentence: 's', answer: '繼續改第二個檔' })
+    await tick()
+    expect(t.s.sent.length).toBe(before)
+    t.emit('job', { conv: C, name: '報表', kind: 'work', job: job({ state: 'wait' }), words: '看過了。\n要刪掉正式環境的舊報表，可以嗎？' })
+    await tick()
+    expect(t.s.last().text).toMatch(/⏸ 等你 · 報表[\s\S]*要刪掉正式環境的舊報表，可以嗎？/)
+    expect(t.s.labels(t.s.last())).toEqual([['可以', '不行'], ['接這一場，自己打字']])
+    const decisions = [{ text: '檔名用日期', vetoed: false }, { text: '逗號分隔', vetoed: true }]
+    const done = [{ text: '✓ 有匯出按鈕', ok: true }, { text: '✗ 大檔沒分批', ok: false }]
+    t.emit('job', { conv: C, name: '報表', kind: 'work', job: job({ state: 'review', acts: 2, worked: '42 分', decisions, done }), words: '' })
+    await tick()
+    const told = t.s.last()
+    expect(told.text).toMatch(/✅ 做完了 · 報表（它做了 42 分，你出手 2 次）/)
+    expect(told.text).toMatch(/✗ 大檔沒分批\n✓ 有匯出按鈕/)
+    expect(told.text).toMatch(/1\. 檔名用日期\n2\. （已否決）逗號分隔/)
+    expect(t.s.labels(told)).toEqual([['收下', '結束（不收）'], ['否決 1：檔名用日期']])
+  })
+
+  it('可以 and 不行 answer only the stop they were shown for; 收下 and 結束 only the work; a veto only its decision', async () => {
+    const t = setup()
+    const waiting = job({ state: 'wait' })
+    t.state.convs[C] = { name: '報表', job: waiting }
+    expect((await t.bridge.onCallback(7, undefined, button(waiting, '可以')))?.text).toMatch(/：可以/)
+    expect(t.named('say')).toEqual([{ conv: C, text: YES }])
+    // Answered at the page, then a second stop: the first message's button answers nothing.
+    t.state.convs[C] = { name: '報表', job: job({ state: 'wait', acts: 3 }) }
+    expect((await t.bridge.onCallback(7, undefined, button(waiting, '不行')))?.text).toMatch(/不算數/)
+    expect(t.named('say')).toHaveLength(1)
+    const decisions = [{ text: '檔名用日期', vetoed: false }]
+    const first = job({ state: 'review', decisions })
+    t.state.convs[C] = { name: '報表', job: first }
+    expect(await t.bridge.onCallback(7, undefined, button(first, '否決').replace(/:[0-9a-f]{8}$/, ':00000000'))).toMatchObject({ text: expect.stringMatching(/不在了/) })
+    expect((await t.bridge.onCallback(7, undefined, button(first, '否決')))?.text).toMatch(/否決了「檔名用日期」/)
+    expect(t.named('job')).toEqual([{ conv: C, act: 'veto', index: 0 }])
+    // That work taken at the page, another handed over in the same conversation: the old 結束 ends nothing.
+    t.state.convs[C] = { name: '報表', job: job({ state: 'review', since: 222 }) }
+    expect((await t.bridge.onCallback(7, undefined, button(first, '結束')))?.text).toMatch(/另一件交辦/)
+    expect(t.named('job')).toHaveLength(1)
+    t.state.convs[C] = { name: '報表', job: first }
+    expect((await t.bridge.onCallback(7, undefined, button(first, '收下')))?.text).toMatch(/收下了/)
+    expect(t.named('job')[1]).toEqual({ conv: C, act: 'take' })
+    t.state.convs[C] = { name: '報表', job: job({ state: 'run' }) }
+    expect((await t.bridge.onCallback(7, undefined, button(job({ state: 'review' }), '收下')))?.text).toMatch(/還沒做完/)
+    t.state.convs[C] = { name: '報表', job: null }
+    expect((await t.bridge.onCallback(7, undefined, button(first, '結束')))?.text).toMatch(/已經不是交辦/)
+  })
+
+  it('a long piece of work fits in one message, with every failed check, and says what it could not show', () => {
+    const decisions = Array.from({ length: 20 }, (_, i) => ({ text: `決定 ${i} ${'很長'.repeat(120)}`, vetoed: false }))
+    const done = [...Array.from({ length: 14 }, (_, i) => ({ text: `✓ 第 ${i} 條`, ok: true })), { text: '✗ 最後一條沒過', ok: false }]
+    const out = jobMessage(C, '報表', job({ state: 'review', decisions, done, goal: '目'.repeat(2000) }), '') as { text: string; buttons: unknown[][] }
+    expect(out.text.length).toBeLessThanOrEqual(3600)
+    expect(out.text).toMatch(/✗ 最後一條沒過/)
+    expect(out.text).toMatch(/還有 3 條都 ✓/)
+    expect(out.buttons).toHaveLength(9)
+  })
+
+  it('a round of a conversation whose work was taken at the page is told again as any answer, and also when it cannot be read', async () => {
+    const t = setup()
+    t.emit('job', { conv: C, name: '報表', kind: 'work', job: job(), words: '' })
+    t.state.convs[C] = { name: '報表', job: null }
+    await tick()
+    t.emit('turn', { conv: C, name: '報表', kind: 'work', sentence: 's', answer: '好了' })
+    await tick()
+    expect(t.s.last().text).toBe('「報表」回了：好了')
+    t.emit('job', { conv: C, name: '報表', kind: 'work', job: job(), words: '' })
+    t.state.fail.conversation = new Error('timeout')
+    await tick()
+    t.emit('turn', { conv: C, name: '報表', kind: 'work', sentence: 's', answer: '又好了' })
+    await tick()
+    expect(t.s.last().text).toBe('「報表」回了：又好了')
   })
 })

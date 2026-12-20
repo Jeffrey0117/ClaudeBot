@@ -36,6 +36,7 @@ export function fakeDoor() {
     stop: (id) => guard('stop', id, () => ({ stopped: true })),
     read: (id) => guard('read', id, () => ({ ok: true })),
     answer: (reply) => guard('answer', reply, () => ({ ok: true })),
+    job: (id, act, index) => guard('job', index === undefined ? { conv: id, act } : { conv: id, act, index }, () => ({ ok: true })),
     dayAdd: (text) => guard('dayAdd', text, () => ({ ok: true, id: 'l-new' })),
     dayDone: (which) => guard('dayDone', which, () => ({ ok: true })),
     events: (onEvent) => { listener = onEvent; return { close: () => { listener = null } } },
