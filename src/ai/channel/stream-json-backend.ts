@@ -1,23 +1,7 @@
-import { spawn, execSync, type ChildProcess } from 'node:child_process'
-import path from 'node:path'
-import fs from 'node:fs'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { resolveClaudeCli } from '../../claude/resolve-cli.js'
 import type { SessionBackend, SessionLaunchConfig, SessionEvent } from './types.js'
 import type { StreamEvent, StreamResult, StreamAssistantMessage } from '../../types/claude-stream.js'
-
-function resolveClaudeCli(): { cmd: string; prefix: readonly string[] } {
-  if (process.platform !== 'win32') return { cmd: 'claude', prefix: [] }
-  try {
-    const cmdPath = execSync('where claude.cmd', { encoding: 'utf-8', windowsHide: true }).trim().split('\n')[0].trim()
-    const ccDir = path.join(path.dirname(cmdPath), 'node_modules', '@anthropic-ai', 'claude-code')
-    const cliJs = path.join(ccDir, 'cli.js')
-    if (fs.existsSync(cliJs)) return { cmd: process.execPath, prefix: [cliJs] }
-    const binExe = path.join(ccDir, 'bin', 'claude.exe')
-    if (fs.existsSync(binExe)) return { cmd: binExe, prefix: [] }
-    return { cmd: 'claude', prefix: [] }
-  } catch {
-    return { cmd: 'claude', prefix: [] }
-  }
-}
 
 const cli = resolveClaudeCli()
 

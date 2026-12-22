@@ -13,27 +13,9 @@
  *   curl -X POST localhost:8790/msg -d '{"text":"reply with PONG"}'
  */
 
-import { execSync } from 'node:child_process'
 import path from 'node:path'
-import fs from 'node:fs'
 import * as pty from 'node-pty'
-
-/** Same resolution the bot's claude-runner uses (native 2.x bin vs 1.x cli.js). */
-function resolveClaudeCli(): { cmd: string; prefix: string[] } {
-  if (process.platform !== 'win32') return { cmd: 'claude', prefix: [] }
-  try {
-    const cmdPath = execSync('where claude.cmd', { encoding: 'utf-8', windowsHide: true })
-      .trim().split('\n')[0].trim()
-    const ccDir = path.join(path.dirname(cmdPath), 'node_modules', '@anthropic-ai', 'claude-code')
-    const cliJs = path.join(ccDir, 'cli.js')
-    if (fs.existsSync(cliJs)) return { cmd: process.execPath, prefix: [cliJs] }
-    const binExe = path.join(ccDir, 'bin', 'claude.exe')
-    if (fs.existsSync(binExe)) return { cmd: binExe, prefix: [] }
-    return { cmd: 'claude', prefix: [] }
-  } catch {
-    return { cmd: 'claude', prefix: [] }
-  }
-}
+import { resolveClaudeCli } from '../claude/resolve-cli.js'
 
 // Run in an ISOLATED dir whose .mcp.json registers the "claudebot" server.
 // The --channels resolver reads .mcp.json from cwd (NOT --mcp-config), and the
