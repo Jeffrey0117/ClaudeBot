@@ -1,0 +1,591 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`queue processor: a turn that ends with an answer > counts tools, records the context size and cleans up prompt images 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "updateRunnerTool Read",
+  "tg.editMessageText 42 #101 "🚀 *[proj]* 0s | \`claude/sonnet\`
+🔧 Tools: 1 (Read)" {mode=Markdown}",
+  "updateRunnerTool Edit",
+  "setSessionTokens 54321",
+  "recordCost proj tools=2 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "Edited two files."",
+  "tg.sendMessage 42 "\`[bot1]\` Edited two files.
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒 | 🔧 2 tools" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "Edited two files."",
+  "recordResponse",
+  "removeActiveRunner",
+  "cleanupImage C:/tmp/in.png",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > edits the status message instead when there is no text to send 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "tg.editMessageText 42 #101 "✅ *[proj]* 完成 | \`claude/sonnet\` | $0.0123 | N秒" {mode=Markdown}",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > falls back to the accumulated text when the runner gives no result text 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "startDraft "partial "",
+  "startDraft "partial answer"",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "partial answer"",
+  "tg.sendMessage 42 "\`[bot1]\` partial answer
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "partial answer"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > keeps the order: directives, answer, auto-commit, buttons, @cmd, digest 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "executePipeDirectives 1",
+  "executeUploadDirectives 1",
+  "executePageDirectives 1",
+  "output-hooks",
+  "setLastResponse "Here is the answer."",
+  "tg.sendMessage 42 "\`[bot1]\` Here is the answer.
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "autoCommitAndPush",
+  "tg.sendMessage 42 "📦 *[proj]* Auto-commit: 3 files | pushed ✓
+\`feat: x\`" {mode=Markdown}",
+  "reportCloudPipeDeploy",
+  "executeDirectives file,confirm",
+  "core-command /status",
+  "plugin-command vault",
+  "tg.sendMessage 42 "⚠️ @cmd(/boom) 失敗: handler exploded"",
+  "registerPendingCmd restart",
+  "tg.sendMessage 42 "🛡️ AI 想執行 \`/restart\` — 需要你確認" {mode=Markdown buttons=✅ 執行>cmdrun:guard1,❌ 略過>cmdskip:guard1}",
+  "setContext digest=done "Here is the answer."",
+  "recordTurn done",
+  "rotateSession claude",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > passes output-hook warnings on 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "tg.sendMessage 42 "⚠️ first warning
+second warning"",
+  "setLastResponse "ok"",
+  "tg.sendMessage 42 "\`[bot1]\` ok
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "ok"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > reports a commit that could not be pushed, and one that stayed local 1`] = `
+[
+  "tg.sendMessage 42 "📦 *[proj]* Auto-commit: 1 files | push failed
+\`fix: y\`" {mode=Markdown}",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > reports a commit that could not be pushed, and one that stayed local 2`] = `
+[
+  "tg.sendMessage 42 "📦 *[proj]* Auto-commit: 1 files | local only
+\`fix: y\`" {mode=Markdown}",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > sends the answer with the run stats as its footer and removes the status message 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "All done."",
+  "tg.sendMessage 42 "\`[bot1]\` All done.
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "All done."",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > sends the plain text again when Telegram rejects the Markdown 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "broken *markdown"",
+  "tg.sendMessage 42 "\`[bot1]\` broken *markdown
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.sendMessage 42 "\`[bot1]\` broken *markdown
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒"",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "broken *markdown"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > splits a long answer and puts the buttons on the last part only 1`] = `
+[
+  4126,
+  1240,
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > splits a long answer and puts the buttons on the last part only 2`] = `
+[
+  false,
+  true,
+]
+`;
+
+exports[`queue processor: a turn that ends with an answer > strips a [CTX] block whose status is not a valid one, and stores no digest 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "answer"",
+  "tg.sendMessage 42 "\`[bot1]\` answer
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "answer"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an error > finishes without a status message when the error comes first 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an error > reports a dashboard error through the broker only 1`] = `
+[
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "emitError dash-2 "nope"",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an error > retries as plain text when the Markdown error edit is rejected 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "tg.editMessageText 42 #101 "❌ *[proj]* 錯誤
+
+\`bad \`tick\`" {mode=Markdown}",
+  "tg.editMessageText 42 #101 "Error: bad \`tick"",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an error > still commits and finishes when sending the answer throws 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "ok"",
+  "tg.sendPhoto 42 {caption=<project>\\a.png}",
+  "tg.sendMessage 42 "\`[bot1]\` ok
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "autoCommitAndPush",
+  "setContext digest=none "ok"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: a turn that ends with an error > writes the error into the status message 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "tg.editMessageText 42 #101 "❌ *[proj]* 錯誤
+
+\`CLI crashed\`" {mode=Markdown}",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: before the runner starts > announces waiting for a lock or a slot, except to the dashboard 1`] = `
+[
+  "tg.sendMessage 42 "⏳ *[proj]* 另一個 bot (bot2) 正在操作此專案，排隊等待中..." {mode=Markdown}",
+  "tg.sendMessage 42 "⏳ *[proj]* 排隊中 — 目前有 2 個任務在跑，輪到就自動開始。" {mode=Markdown silent}",
+]
+`;
+
+exports[`queue processor: before the runner starts > rotates a full session and passes the fresh session id to the runner 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/routed\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "rotateSession claude",
+  "tg.sendMessage 42 "🧠 *[proj]* 距上次對話超過 4 小時，已開新 session（用上次摘要接續）。要從頭開就打 /new" {mode=Markdown silent}",
+  "runner.run backend=claude model=routed session=null",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "tg.editMessageText 42 #101 "✅ *[proj]* 完成 | \`claude/routed\` | $0.0123 | N秒" {mode=Markdown}",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: before the runner starts > says so when the conversation has grown long, with and without a token figure 1`] = `
+[
+  "markNewReminded",
+  "tg.sendMessage 42 "💬 已累積 12 輪，脈絡成長約 45k tokens。如果覺得我開始忘東忘西，可以用 /new 開乘淨的新對話（重點會自動摘要接續）。" {silent}",
+]
+`;
+
+exports[`queue processor: before the runner starts > says so when the conversation has grown long, with and without a token figure 2`] = `
+[
+  "tg.sendMessage 42 "💬 已累積 12 輪。如果覺得我開始忘東忘西，可以用 /new 開乘淨的新對話（重點會自動摘要接續）。" {silent}",
+]
+`;
+
+exports[`queue processor: before the runner starts > tells the user when the CLI session was stale and restarted 1`] = `
+[
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "tg.sendMessage 42 "🧠 Claude session 過期，已自動重啟新對話（上下文可能不完整）" {silent}",
+]
+`;
+
+exports[`queue processor: before the runner starts > warns once about a project without CLAUDE.md 1`] = `
+[
+  "tg.sendMessage 42 "💡 *[bare]* 此專案沒有 CLAUDE.md，可能會讓 Claude 處理較慢。建議用 /claudemd 生成。" {mode=Markdown silent}",
+]
+`;
+
+exports[`queue processor: choices, drafts and suggestions > finalizes the streamed draft with the whole turn and sends buttons separately 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "startDraft "Working on it.
+"",
+  "updateDraft "Working on it.
+@cmd(/status)
+"",
+  "updateDraft "Working on it.
+@cmd(/status)
+請選擇：
+1. 甲
+2. 乙"",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "請選擇：
+1. 甲
+2. 乙"",
+  "setChoices 甲|乙",
+  "finalizeDraft "\`[bot1]\` Working on it.
+
+請選擇：
+1. 甲
+2. 乙
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ 0.0秒"",
+  "tg.sendMessage 42 "​" {buttons=1. 甲>choice:0/2. 乙>choice:1}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "請選擇：
+1. 甲
+2. 乙"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: choices, drafts and suggestions > offers numbered options as buttons and remembers them 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "請選擇：
+1. 方案甲
+2. 方案乙
+3. 方案丙"",
+  "setChoices 方案甲|方案乙|方案丙",
+  "tg.sendMessage 42 "\`[bot1]\` 請選擇：
+1. 方案甲
+2. 方案乙
+3. 方案丙
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown buttons=1. 方案甲>choice:0/2. 方案乙>choice:1/3. 方案丙>choice:2}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "請選擇：
+1. 方案甲
+2. 方案乙
+3. 方案丙"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: choices, drafts and suggestions > sends follow-up suggestions when the answer offers no choice 1`] = `
+[
+  "tg.sendMessage 42 "💡 *建議下一步*" {mode=Markdown buttons=run the tests>suggest:0/commit it>suggest:1}",
+]
+`;
+
+exports[`queue processor: choices, drafts and suggestions > waits for a draft that is still starting when the result arrives 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "startDraft "quick"",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "quick"",
+  "finalizeDraft "\`[bot1]\` quick
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ 0.0秒"",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "quick"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: dashboard and remote items > answers a dashboard command through the broker and sends nothing to Telegram 1`] = `
+[
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "emitChunk dash-1 "hi"",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "hi from dashboard"",
+  "emitComplete dash-1 bot=bot1 cost=0.0123 "hi from dashboard"",
+  "autoCommitAndPush",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: delegation to another project > reports an unknown project, refuses itself, and enqueues the rest 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/routed\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=routed session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "delegating"",
+  "tg.sendMessage 42 "⚠️ *無法委派* — 找不到專案 \`ghost\`
+任務未執行：pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp...
+名稱可能打錯、不在 PROJECTS_BASE_DIR 範圍内，或符合多個專案而無法判別。" {mode=Markdown}",
+  "tg.sendMessage 42 "⚠️ *跳過委派* — \`proj\` 就是目前專案，不能委派給自己。
+任務未執行：self task" {mode=Markdown}",
+  "enqueue other session=sess-1 "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"",
+  "tg.sendMessage 42 "🤖 *[proj]* 自動委派跨專案任務
+➡️ [other] qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq..." {mode=Markdown}",
+  "tg.sendMessage 42 "\`[bot1]\` delegating
+
+✅ \`claude/routed\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "delegating"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: while the runner is still working > gives up after thirty minutes and says so 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "tg.sendMessage 42 "⏳ *[proj]* 還在處理中。如果要取消任務，傳 /cancel" {mode=Markdown silent}",
+  "cancelAnyRunning",
+  "emitError dash-9 "Timeout (30 min)"",
+  "tg.editMessageText 42 #101 "⏰ *[proj]* 逾時 (30 分鐘)" {mode=Markdown}",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: while the runner is still working > keeps the status message current, at most once every five seconds 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "updateRunnerTool Read",
+  "tg.editMessageText 42 #101 "🚀 *[proj]* 0s | \`claude/sonnet\`
+🔧 Tools: 1 (Read)" {mode=Markdown}",
+  "updateRunnerTool Edit",
+  "updateRunnerTool Read",
+  "tg.sendChatAction 42 typing",
+  "tg.sendChatAction 42 typing",
+  "tg.editMessageText 42 #101 "🚀 *[proj]* 10s | \`claude/sonnet\`
+🔧 Tools: 3 (Read, Edit)" {mode=Markdown}",
+  "recordCost proj tools=3 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "tg.editMessageText 42 #101 "✅ *[proj]* 完成 | \`claude/sonnet\` | $0.0123 | N秒 | 🔧 3 tools" {mode=Markdown}",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: while the runner is still working > reminds about /cancel after two minutes 1`] = `
+[
+  "tg.sendMessage 42 "⏳ *[proj]* 還在處理中。如果要取消任務，傳 /cancel" {mode=Markdown silent}",
+]
+`;
+
+exports[`queue processor: while the runner is still working > sends tidbits during a long wait and removes them when the turn ends 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "tg.sendMessage 42 "did you know" {mode=Markdown silent}",
+  "tg.sendAudio 42",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "removeActiveRunner",
+  "tg.deleteMessage 42 #109",
+  "tg.deleteMessage 42 #122",
+]
+`;
+
+exports[`queue processor: who may reach the host > sends no host pictures and runs no @cmd for a restricted chat 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "look"",
+  "tg.sendMessage 42 "\`[bot1]\` look
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "look"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: who may reach the host > sends pictures named in the answer and reports the ones that failed 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "see pictures"",
+  "tg.sendPhoto 42 {caption=<project>\\a.png}",
+  "tg.sendPhoto 42 {caption=<project>\\b.png}",
+  "tg.sendMessage 42 "⚠️ 1 張圖片傳送失敗: b.png"",
+  "tg.sendMessage 42 "\`[bot1]\` see pictures
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
+  "tg.deleteMessage 42 #101",
+  "setContext digest=none "see pictures"",
+  "recordResponse",
+  "removeActiveRunner",
+]
+`;
