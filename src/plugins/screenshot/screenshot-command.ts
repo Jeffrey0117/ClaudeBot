@@ -4,7 +4,6 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { chromium } from 'playwright'
 import { Input } from 'telegraf'
 import type { BotContext } from '../../types/context.js'
 import { getPairing, getCodeForChat } from '../../remote/pairing-store.js'
@@ -295,6 +294,9 @@ export async function screenshotCommand(ctx: BotContext): Promise<void> {
 
   let browser
   try {
+    // Loaded on first use: importing playwright costs ~450 ms and ~50 MB in every
+    // bot process, and most processes never take a screenshot or browse.
+    const { chromium } = await import('playwright')
     browser = await chromium.launch()
     const page = await browser.newPage({ viewport: VIEWPORT })
     await page.goto(url, { waitUntil: 'networkidle', timeout: TIMEOUT_MS })

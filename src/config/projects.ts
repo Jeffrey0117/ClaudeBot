@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ProjectInfo } from '../types/index.js'
 import { env } from './env.js'
@@ -97,15 +97,41 @@ export function resolveWorktreePath(project: ProjectInfo): ProjectInfo {
     if (!isListed) return project
   }
 
-  if (!isGitRepo(project.path)) return project
+  const key = `${branch}\n${project.path}`
+  const cached = worktreeCache.get(key)
+  if (cached) {
+    // A worktree stays valid for as long as its folder exists (one stat, no git).
+    if (cached.path !== null && existsSync(cached.path)) return { ...project, path: cached.path }
+    // "Not a repository" is rechecked after a while, so a later `git init` is noticed.
+    if (cached.path === null && Date.now() - cached.at < NOT_A_REPO_TTL_MS) return project
+    worktreeCache.delete(key)
+  }
+
+  if (!isGitRepo(project.path)) {
+    worktreeCache.set(key, { path: null, at: Date.now() })
+    return project
+  }
 
   try {
     const wtPath = ensureWorktree(project.path, branch)
+    worktreeCache.set(key, { path: wtPath, at: Date.now() })
     return { ...project, path: wtPath }
   } catch {
-    // Worktree creation failed — fall back to original path
+    // Worktree creation failed — fall back to original path (not cached: retry next time)
     return project
   }
+}
+
+// resolveWorktreePath() runs several times for every incoming message (state
+// lookup, handler, buffer, flush). Uncached, each call was 2–3 synchronous git
+// processes (~40 ms each on a quiet machine, 400 ms+ on a busy one), all of
+// them blocking the event loop before the prompt even reached the queue.
+const NOT_A_REPO_TTL_MS = 60_000
+const worktreeCache = new Map<string, { readonly path: string | null; readonly at: number }>()
+
+/** Forget resolved worktrees (tests, or after worktrees were changed by hand). */
+export function invalidateWorktreeCache(): void {
+  worktreeCache.clear()
 }
 
 export function findProject(query: string): ProjectInfo | null {

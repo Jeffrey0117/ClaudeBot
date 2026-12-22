@@ -224,32 +224,8 @@ async function handleRunnerResult(ctx: ProcessorContext, result: AIResult): Prom
       )
     }
 
-    if (env.AUTO_COMMIT) {
-      try {
-        const commitResult = await autoCommitAndPush(ctx.item.project.path, ctx.item.prompt)
-        if (commitResult && !ctx.isDashboard) {
-          const pushStatus = commitResult.pushed
-            ? 'pushed \u2713'
-            : commitResult.pushError
-              ? 'push failed'
-              : 'local only'
-          ctx.telegram.sendMessage(
-            ctx.item.chatId,
-            `\u{1F4E6} *[${ctx.tag}]* Auto-commit: ${commitResult.filesChanged} files | ${pushStatus}\n\`${commitResult.commitMessage}\``,
-            { parse_mode: 'Markdown' },
-          ).catch(() => {})
-          // If this is a CloudPipe project, track + report whether it actually
-          // went LIVE (fire-and-forget — don't block the queue).
-          void reportCloudPipeDeploy(
-            ctx.item.project, commitResult, ctx.item.chatId, ctx.telegram, ctx.tag,
-          )
-        }
-      } catch (err) {
-        console.error('[queue] auto-commit error:', err)
-      }
-    }
-
     if (ctx.isDashboard) {
+      await runAutoCommit(ctx)
       ctx.done()
       return
     }
@@ -329,6 +305,13 @@ async function handleRunnerResult(ctx: ProcessorContext, result: AIResult): Prom
         ctx.telegram.deleteMessage(ctx.item.chatId, ctx.statusMsg.message_id).catch(() => {})
       }
     }
+
+    // Commit and push only now that the answer is on the user's screen. This used
+    // to run before the send, so every answer waited for git (two processes when
+    // nothing changed; commit + merge + push, up to 30 s, when files did).
+    // Still before @cmd (which may restart the bot) and before ctx.done(), so
+    // the project lock covers the git work.
+    await runAutoCommit(ctx)
 
     // Execute @file/@confirm/@notify AFTER finalize so buttons appear below response
     if (aiDirectives.length > 0) {
@@ -430,7 +413,37 @@ async function handleRunnerResult(ctx: ProcessorContext, result: AIResult): Prom
     ctx.done()
   } catch (err) {
     console.error('[queue] onResult error:', err)
+    // A failed send must not leave the turn's file changes uncommitted
+    // (a second run after a successful one finds nothing to do).
+    await runAutoCommit(ctx)
     ctx.done()
+  }
+}
+
+/** AUTO_COMMIT: commit what the turn changed, push, and say so. Never throws. */
+async function runAutoCommit(ctx: ProcessorContext): Promise<void> {
+  if (!env.AUTO_COMMIT) return
+  try {
+    const commitResult = await autoCommitAndPush(ctx.item.project.path, ctx.item.prompt)
+    if (commitResult && !ctx.isDashboard) {
+      const pushStatus = commitResult.pushed
+        ? 'pushed \u2713'
+        : commitResult.pushError
+          ? 'push failed'
+          : 'local only'
+      ctx.telegram.sendMessage(
+        ctx.item.chatId,
+        `\u{1F4E6} *[${ctx.tag}]* Auto-commit: ${commitResult.filesChanged} files | ${pushStatus}\n\`${commitResult.commitMessage}\``,
+        { parse_mode: 'Markdown' },
+      ).catch(() => {})
+      // If this is a CloudPipe project, track + report whether it actually
+      // went LIVE (fire-and-forget — don't block the queue).
+      void reportCloudPipeDeploy(
+        ctx.item.project, commitResult, ctx.item.chatId, ctx.telegram, ctx.tag,
+      )
+    }
+  } catch (err) {
+    console.error('[queue] auto-commit error:', err)
   }
 }
 

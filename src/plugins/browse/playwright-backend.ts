@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright'
+import type { Browser, Page } from 'playwright'
 import type { BrowserBackend, PageInfo, PageLink, PageInput } from './browser-backend.js'
 
 const MAX_TEXT_LENGTH = 2000
@@ -58,6 +58,9 @@ export function createPlaywrightBackend(): BrowserBackend {
   async function ensurePage(): Promise<Page> {
     if (page && !page.isClosed()) return page
     if (!browser) {
+      // Loaded on first use (see screenshot-command.ts): otherwise ~450 ms and
+      // ~50 MB are paid at every start.
+      const { chromium } = await import('playwright')
       browser = await chromium.launch()
     }
     page = await browser.newPage({ viewport: VIEWPORT })

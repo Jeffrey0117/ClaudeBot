@@ -1,7 +1,7 @@
 import type { Plugin } from '../../types/plugin.js'
 import type { BotContext } from '../../types/context.js'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -47,6 +47,12 @@ function loadConfig(): Readonly<Record<string, McpServerConfig>> {
 // --- Connection management ---
 
 async function connectServer(name: string, config: McpServerConfig): Promise<ConnectedServer> {
+  // Loaded on first connection: the SDK costs ~160 ms and ~20 MB at every start,
+  // and a bot with no data/mcp-servers.json never connects to anything.
+  const [{ Client }, { StdioClientTransport }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/client/index.js'),
+    import('@modelcontextprotocol/sdk/client/stdio.js'),
+  ])
   const transport = new StdioClientTransport({
     command: config.command,
     args: [...config.args],

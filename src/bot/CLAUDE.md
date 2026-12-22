@@ -13,6 +13,7 @@ Claude response → parse all directives
   → output hooks (mdfix, etc.)
   → extract [CTX] digest
   → send response text to Telegram
+  → AUTO_COMMIT: commit + push (after the answer is out, so nobody waits for git)
   → execute @cmd LAST (restart confirms appear below response)
 ```
 
@@ -38,7 +39,7 @@ Claude response → parse all directives
 ## Ordered Message Buffer (`ordered-message-buffer.ts`)
 - Buffers text+voice per chat, keyed by Telegram message_id (ascending)
 - Voice entries start `pending` → block flush until transcribed
-- 1s text timer, 30s staleness sweep, forceFlush on project switch
+- A lone text flushes after 350ms; 1s when more messages or a voice note are pending. 30s staleness sweep, forceFlush on project switch
 
 ## 4-Layer Memory
 1. **Bookmarks** (`/save` → 📌) — clip plugin, `data/clips.json`, `/recall`
