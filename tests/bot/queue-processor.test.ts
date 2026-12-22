@@ -34,6 +34,7 @@ const st = vi.hoisted(() => ({
   licenseKey: null as string | null,
   allot: undefined as Record<string, unknown> | undefined,
   draftId: null as number | null,
+  finalizeFails: false,
   suggestions: [] as string[],
   shouldRotate: false,
   sessionId: 'sess-1' as string | null,
@@ -44,7 +45,8 @@ const st = vi.hoisted(() => ({
   fail: {} as Record<string, (args: unknown[]) => boolean>,
 }))
 
-const log = (line: string): void => { st.events.push(line) }
+/** Elapsed seconds differ run to run; everything else must match exactly. */
+const log = (line: string): void => { st.events.push(line.replace(/\d+\.\d\u{79D2}/gu, 'N\u{79D2}')) }
 
 vi.mock('../../src/config/env.js', () => ({
   env: {
@@ -156,7 +158,10 @@ vi.mock('../../src/bot/draft-sender.js', () => ({
   draftKeyFor: (chatId: number, projectPath: string, threadId?: number) => `${chatId}|${projectPath}|${threadId ?? ''}`,
   startDraft: async (_t: unknown, _c: number, _k: string, text: string) => { log(`startDraft "${text}"`); return st.draftId },
   updateDraft: async (_t: unknown, _c: number, _k: string, text: string) => { log(`updateDraft "${text}"`) },
-  finalizeDraft: async (_t: unknown, _c: number, _k: string, text: string) => { log(`finalizeDraft "${text}"`) },
+  finalizeDraft: async (_t: unknown, _c: number, _k: string, text: string) => {
+    log(`finalizeDraft "${text}"`)
+    if (st.finalizeFails) throw new Error('finalize failed')
+  },
   cancelDraft: () => log('cancelDraft'),
   hasDraft: () => false,
 }))
@@ -265,7 +270,7 @@ beforeEach(() => {
   Object.assign(st, {
     events: [], nextId: 100, runOpts: null, autoCommit: false, tidbits: false,
     tidbit: { type: 'text', content: 'did you know' }, commitResult: null, images: [], tasks: [],
-    hostRestricted: false, licenseKey: null, allot: undefined, draftId: null, suggestions: [],
+    hostRestricted: false, finalizeFails: false, licenseKey: null, allot: undefined, draftId: null, suggestions: [],
     shouldRotate: false, sessionId: 'sess-1', expiryNotice: false, needsReminder: false,
     growth: 0, hookWarnings: [], fail: {},
   })
@@ -566,6 +571,25 @@ describe('queue processor: a turn that ends with an error', () => {
     st.fail.deleteMessage = () => true
     const events = await turn(item(), (o) => o.onResult(result('ok')))
     expect(events).toMatchSnapshot()
+  })
+})
+
+describe('queue processor: when delivering the answer itself fails', () => {
+  it('commits what the turn changed, skips the later steps and still finishes', async () => {
+    st.autoCommit = true
+    st.commitResult = { filesChanged: 2, commitMessage: 'feat: w', pushed: true }
+    st.draftId = 700
+    st.finalizeFails = true
+    const text = 'answer\n@cmd(/status)\n\n[CTX]\nstatus: done\nsummary: s\n[/CTX]'
+    const events = await turn(item(), async (o) => {
+      await o.onTextDelta('answer', 'answer')
+      o.onResult(result(text))
+    })
+    expect(events).toMatchSnapshot()
+    expect(events).toContain('autoCommitAndPush')
+    expect(events.some((e) => e.startsWith('core-command') || e.startsWith('setContext'))).toBe(false)
+    // The draft never got finalized, so finishing the turn drops it.
+    expect(events.slice(-2)).toEqual(['removeActiveRunner', 'cancelDraft'])
   })
 })
 

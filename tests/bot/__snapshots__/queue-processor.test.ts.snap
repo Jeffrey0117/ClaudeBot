@@ -370,7 +370,7 @@ exports[`queue processor: choices, drafts and suggestions > finalizes the stream
 1. 甲
 2. 乙
 
-✅ \`claude/sonnet\` ・ $0.0123 ・ 0.0秒"",
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒"",
   "tg.sendMessage 42 "​" {buttons=1. 甲>choice:0/2. 乙>choice:1}",
   "tg.deleteMessage 42 #101",
   "setContext digest=none "請選擇：
@@ -432,7 +432,7 @@ exports[`queue processor: choices, drafts and suggestions > waits for a draft th
   "setLastResponse "quick"",
   "finalizeDraft "\`[bot1]\` quick
 
-✅ \`claude/sonnet\` ・ $0.0123 ・ 0.0秒"",
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒"",
   "tg.deleteMessage 42 #101",
   "setContext digest=none "quick"",
   "recordResponse",
@@ -481,6 +481,30 @@ exports[`queue processor: delegation to another project > reports an unknown pro
   "setContext digest=none "delegating"",
   "recordResponse",
   "removeActiveRunner",
+]
+`;
+
+exports[`queue processor: when delivering the answer itself fails > commits what the turn changed, skips the later steps and still finishes 1`] = `
+[
+  "tg.sendMessage 42 "🚀 *[proj]* 處理中...
+\`claude/sonnet\`" {mode=Markdown}",
+  "tg.sendChatAction 42 typing",
+  "setActiveRunner backend=claude machine=undefined",
+  "runner.run backend=claude model=sonnet session=sess-1",
+  "startDraft "answer"",
+  "recordCost proj tools=0 cost=0.0123",
+  "recordActivity prompt_complete promptLength=12",
+  "output-hooks",
+  "setLastResponse "answer"",
+  "finalizeDraft "\`[bot1]\` answer
+
+✅ \`claude/sonnet\` ・ $0.0123 ・ N秒"",
+  "autoCommitAndPush",
+  "tg.sendMessage 42 "📦 *[proj]* Auto-commit: 2 files | pushed ✓
+\`feat: w\`" {mode=Markdown}",
+  "reportCloudPipeDeploy",
+  "removeActiveRunner",
+  "cancelDraft",
 ]
 `;
 
