@@ -11,7 +11,7 @@ import path from 'node:path'
 import { CdpClient, listTargets, findOrOpenPage } from './cdp-client.js'
 import { isCdpAvailable, ensureChromeCdp, CDP_PORT } from './chrome-cdp.js'
 import { buildGmShim, buildDownloadShim } from './gm-shim.js'
-import { isFetchAllowed, isInstagramUrl, safeDownloadName } from './userscript-guard.js'
+import { guardedFetch, isFetchAllowed, isInstagramUrl, safeDownloadName } from './userscript-guard.js'
 
 const BINDING = '__cbGM'
 const MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -85,7 +85,7 @@ export async function serviceXhr(
     const headers: Record<string, string> = { ...defaults, ...(req.headers ?? {}) }
     // The Instagram session goes to Instagram only — it used to be attached to every host.
     if (isIg && cookieHeader && !Object.keys(headers).some((h) => h.toLowerCase() === 'cookie')) headers.Cookie = cookieHeader
-    const res = await fetch(String(req.url), { method: req.method ?? 'GET', headers, body: req.data ?? undefined })
+    const res = await guardedFetch(String(req.url), { method: req.method ?? 'GET', headers, body: req.data ?? undefined })
     logs.push(`xhr ${res.status}: ${String(req.url).slice(0, 70)}`)
     const wantBinary = req.responseType === 'blob' || req.responseType === 'arraybuffer'
     let resp: Record<string, unknown>
@@ -141,7 +141,7 @@ export async function runUserscript(
     for (const u of opts.requires ?? []) {
       try {
         if (!isFetchAllowed(u)) { logs.push(`require blocked: ${u}`); continue }
-        const r = await fetch(u)
+        const r = await guardedFetch(u)
         if (r.ok) requireLibs.push({ url: u, code: await r.text() })
         else logs.push(`require ${r.status}: ${u}`)
       } catch { logs.push(`require failed: ${u}`) }
@@ -150,7 +150,7 @@ export async function runUserscript(
     for (const res of opts.resources ?? []) {
       try {
         if (!isFetchAllowed(res.url)) { logs.push(`resource blocked: ${res.name}`); continue }
-        const r = await fetch(res.url)
+        const r = await guardedFetch(res.url)
         if (r.ok) resObj[res.name] = await r.text()
         else logs.push(`resource ${r.status}: ${res.name}`)
       } catch { logs.push(`resource failed: ${res.name}`) }
@@ -160,8 +160,11 @@ export async function runUserscript(
     await wait(2000) // settle (document-end style injection)
 
     // Read cookies from the navigated page (for GM_xmlhttpRequest injection)
+    // Only when the page being run IS Instagram: any script on the visited page
+    // can queue a request to instagram.com, and with the session attached a
+    // hostile page could act as the owner there.
     let cookieHeader = ''
-    try {
+    if (isInstagramUrl(opts.url)) try {
       await client.send('Network.enable')
       const ck = await client.send<{ cookies?: Array<{ name: string; value: string; domain: string }> }>('Network.getAllCookies')
       cookieHeader = (ck.cookies ?? [])
@@ -274,7 +277,7 @@ export async function runUserscript(
     for (const req of downloadReqs.slice(0, 20)) {
       try {
         if (!isFetchAllowed(req.url)) { logs.push(`fetch blocked: ${req.url}`); continue }
-        const res = await fetch(req.url)
+        const res = await guardedFetch(req.url)
         if (!res.ok) {
           logs.push(`fetch ${res.status}: ${req.url}`)
           continue

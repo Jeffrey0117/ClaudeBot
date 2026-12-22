@@ -71,6 +71,19 @@ describe('dashboard WebSocket', () => {
     expect(await openSocket({})).toBe('open')
   })
 
+  it('answers 400 to a path it cannot parse, and stays up', async () => {
+    // `//` makes `new URL` throw; in the upgrade handler that was an uncaught
+    // exception, which ends the bot process.
+    const answer = await new Promise<number | string>((done) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}//`)
+      ws.on('open', () => { ws.close(); done('open') })
+      ws.on('unexpected-response', (_req, res) => { done(res.statusCode ?? 0); res.destroy() })
+      ws.on('error', () => done(0))
+    })
+    expect(answer).toBe(400)
+    expect(await openSocket({})).toBe('open')
+  })
+
   it('asks for the token when one is configured', () => {
     const policy = { token: 'right-token', bindHost: '0.0.0.0' }
     const caller = { origin: undefined, host: '192.168.1.5:3100' }

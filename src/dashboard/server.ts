@@ -668,10 +668,17 @@ export function startDashboardServer(port: number, push?: PushToChat): Server {
   const wss = new WebSocketServer({
     server,
     verifyClient: (info, done) => {
-      const url = new URL(info.req.url ?? '/', 'http://localhost')
-      const verdict = checkWsAccess(callerOf(info.req, url), ACCESS_POLICY)
-      if (verdict.ok) done(true)
-      else done(false, verdict.status, verdict.reason)
+      // Nothing may throw here: this runs in the upgrade handler, where an
+      // exception is uncaught and takes the whole bot down (a path of `//`
+      // makes `new URL` throw).
+      try {
+        const url = new URL(info.req.url ?? '/', 'http://localhost')
+        const verdict = checkWsAccess(callerOf(info.req, url), ACCESS_POLICY)
+        if (verdict.ok) done(true)
+        else done(false, verdict.status, verdict.reason)
+      } catch {
+        done(false, 400, 'Bad request')
+      }
     },
   })
   startWsRelay(wss)

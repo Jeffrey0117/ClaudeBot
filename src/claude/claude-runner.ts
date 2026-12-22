@@ -376,7 +376,9 @@ export function runClaude(options: RunOptions): void {
     if (existsSync(p)) mcpConfigs.push(p)
     else console.error(`[claude-runner] MCP config missing, skipping: ${p} (check env flags vs data/ files)`)
   }
-  if (env.MCP_BROWSER) {
+  // The local browser server drives a browser on the bot host: not for a
+  // restricted chat (it would survive --strict-mcp-config, being named here).
+  if (env.MCP_BROWSER && !isHostRestricted(options.chatId)) {
     pushMcpConfig('mcp-browser.json')
   }
   // Local agent-browser only when NOT remote — remote proxy provides ab_* tools

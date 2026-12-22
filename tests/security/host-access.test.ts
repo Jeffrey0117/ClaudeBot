@@ -27,7 +27,7 @@ vi.mock('../../src/config/env.js', async (original) => {
   return {
     env: {
       BOT_TOKEN: '000000:test-token', MAX_PARALLEL: 2, ...real,
-      ALLOWED_CHAT_IDS: [1], REMOTE_CHAT_IDS: [777000111], ADMIN_CHAT_ID: 1,
+      ALLOWED_CHAT_IDS: [1, 2], REMOTE_CHAT_IDS: [777000111], ADMIN_CHAT_ID: 1, AUTO_AUTH: false,
       POKKIT_API_KEY: '', POKKIT_URL: '',
     },
   }
@@ -120,6 +120,18 @@ describe('the queue', () => {
     expect(told).toEqual([REMOTE_USER])
   })
 
+  it('does not let a remote-only account pick a backend that runs on the owner\'s host', async () => {
+    const q = await import('../../src/claude/queue.js')
+    const ran: string[] = []
+    q.setProcessor(async (it) => { ran.push(it.ai.backend) })
+    q.setEnqueueRefusedNotify(() => {})
+    const path = `remote:laptop-backend-${Date.now()}`
+    q.enqueue({ ...item(REMOTE_USER, path), ai: { backend: 'bat-remote', model: 'x' } } as QueueItem)
+    q.enqueue({ ...item(REMOTE_USER, path), ai: { backend: 'gemini', model: 'flash' } } as QueueItem)
+    await tick(80)
+    expect(ran).toEqual([])
+  })
+
   it('still runs host projects for the owner', async () => {
     const q = await import('../../src/claude/queue.js')
     const ran: number[] = []
@@ -161,6 +173,14 @@ describe('directives in an AI reply', () => {
     expect(sent.filter((s) => s.method === 'sendDocument')).toHaveLength(1)
   })
 
+  it('a credentials file is still one when named through a file stream', async () => {
+    const { isSensitiveFile } = await import('../../src/utils/file-guard.js')
+    expect(isSensitiveFile('C:\\proj\\.env::$DATA')).toBe(true)
+    expect(isSensitiveFile('C:\\proj\\notes.txt:hidden')).toBe(true)
+    expect(isSensitiveFile('C:\\proj\\notes.txt')).toBe(false)
+    expect(isSensitiveFile('C:\\proj\\.env.example')).toBe(false)
+  })
+
   it('@upload refuses credentials files and sibling folders', async () => {
     const { executeUploadDirectives } = await import('../../src/utils/upload-executor.js')
     const dir = projectWithSecrets()
@@ -194,12 +214,14 @@ describe('directives in an AI reply', () => {
 })
 
 describe('command whitelist for remote-only accounts', () => {
-  async function runMiddleware(update: Partial<BotContext>): Promise<{ passed: boolean; replies: string[] }> {
+  async function runMiddleware(update: Partial<BotContext>, chatId = REMOTE_USER): Promise<{ passed: boolean; replies: string[] }> {
     const { authMiddleware } = await import('../../src/bot/middleware/auth.js')
+    const { autoAuth } = await import('../../src/auth/auth-service.js')
+    autoAuth(REMOTE_USER) // logged in: these cases are about the whitelist, not the login
     const replies: string[] = []
     let passed = false
     const ctx = {
-      chat: { id: REMOTE_USER },
+      chat: { id: chatId },
       reply: async (t: string) => { replies.push(t) },
       answerCbQuery: async (t: string) => { replies.push(t) },
       ...update,
@@ -222,6 +244,14 @@ describe('command whitelist for remote-only accounts', () => {
   it('blocks a command hidden in a media caption', async () => {
     const { passed } = await runMiddleware({ message: { caption: '/ig text hello', video: {} } } as never)
     expect(passed).toBe(false)
+  })
+
+  it('a public command in a media caption does not skip the login', async () => {
+    const NOT_LOGGED_IN = 2 // allowed chat, never logged in (AUTO_AUTH off)
+    const photo = await runMiddleware({ message: { caption: '/help summarise my files', photo: [] } } as never, NOT_LOGGED_IN)
+    expect(photo.passed).toBe(false)
+    const typed = await runMiddleware({ message: { text: '/help' } } as never, NOT_LOGGED_IN)
+    expect(typed.passed).toBe(true)
   })
 
   it('blocks buttons that pick a host project or approve an AI command', async () => {

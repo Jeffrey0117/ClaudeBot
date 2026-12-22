@@ -262,22 +262,27 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
   bot.use(errorHandler())
   bot.use(dedupMiddleware())
   bot.use(rateLimitMiddleware())
-  bot.use(authMiddleware())
-
   // Fix: Telegram clients sometimes send registered commands as text_link
   // with tg://bot_command URLs instead of bot_command entities.
-  // Telegraf only matches bot_command, so we normalize here.
+  // Telegraf only matches bot_command, so we normalize here — BEFORE auth, and
+  // only when the linked text really is a `/command`: Telegraf drops the first
+  // character without looking at it, so `xdeploy` linked this way would run
+  // /deploy after the remote-only whitelist had already let "xdeploy" through.
   bot.use((ctx, next) => {
     const msg = ctx.message
-    if (msg && 'entities' in msg && msg.entities) {
+    if (msg && 'entities' in msg && msg.entities && 'text' in msg && typeof msg.text === 'string') {
       for (const entity of msg.entities) {
-        if (entity.type === 'text_link' && (entity as { url?: string }).url?.startsWith('tg://bot_command')) {
+        const isCommandLink = entity.type === 'text_link'
+          && (entity as { url?: string }).url?.startsWith('tg://bot_command')
+          && entity.offset === 0 && msg.text.startsWith('/')
+        if (isCommandLink) {
           Object.assign(entity, { type: 'bot_command', url: undefined })
         }
       }
     }
     return next()
   })
+  bot.use(authMiddleware())
 
   // Flaude: fall back when it is not running, before any handler reads the chat's selection
   registerFlaude(bot)

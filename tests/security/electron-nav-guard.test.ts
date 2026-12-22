@@ -37,6 +37,16 @@ describe('IPC sender', () => {
     expect(isTrustedSender(pathToFileURL(resolve('some', 'app', 'renderer-evil', 'x.html')).href, rendererDir)).toBe(false)
     expect(isTrustedSender(undefined, rendererDir)).toBe(false)
   })
+
+  it('still trusts its own page when the install path has characters URLs encode differently', () => {
+    for (const folder of ['JEFFBL~1', 'my [app]', '我的 程式']) {
+      const dir = resolve('C:/Users', folder, 'renderer')
+      // As Chromium reports it: `~`, `[` and `]` left raw.
+      const raw = 'file:///' + resolve(dir, 'chat.html').replace(/\\/g, '/').replace(/ /g, '%20')
+      expect(isTrustedSender(raw, dir), folder).toBe(true)
+      expect(isTrustedSender(pathToFileURL(resolve(dir, 'chat.html')).href, dir), folder).toBe(true)
+    }
+  })
 })
 
 describe('main process wiring', () => {

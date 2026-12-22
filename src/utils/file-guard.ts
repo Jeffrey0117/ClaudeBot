@@ -30,6 +30,9 @@ const SECRET_DIRS = new Set(['.git', '.ssh', '.codesign', '.aws', '.gnupg'])
 
 /** True for files that hold credentials, wherever they sit. `.env.example` is not one. */
 export function isSensitiveFile(filePath: string): boolean {
+  // `.env::$DATA`, `notes.txt:hidden` — a colon after the drive letter names
+  // a stream of the same file and slips past any check on the name.
+  if (filePath.replace(/^[A-Za-z]:/, '').includes(':')) return true
   const name = basename(filePath)
   if (/^\.env\.(example|sample|template)$/i.test(name)) return false
   if (SECRET_NAMES.test(name)) return true

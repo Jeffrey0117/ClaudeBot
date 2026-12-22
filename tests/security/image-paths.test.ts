@@ -16,6 +16,10 @@ describe('image paths that must never be touched', () => {
     expect(detectImagePaths('open //evil.example/share/a.png now')).toEqual([])
   })
 
+  it('still finds a local image after a URL that ends at Chinese punctuation', () => {
+    expect(detectImagePaths('見https://a.com/b，圖在C:\\foo\\a.png')).toEqual(['C:\\foo\\a.png'])
+  })
+
   it('still finds a local image next to a URL', () => {
     expect(detectImagePaths('saved C:\\tmp\\shot.png (from https://example.com/a.png)')).toEqual(['C:\\tmp\\shot.png'])
   })

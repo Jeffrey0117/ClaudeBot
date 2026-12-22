@@ -9,8 +9,8 @@
  * answers IPC that comes from the bundled page.
  */
 
-import { pathToFileURL } from 'node:url'
-import { resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { relative, isAbsolute, resolve } from 'node:path'
 
 /** The URL to hand to the system browser, or null when it must not be opened (file:, javascript:, ms-msdt:, …). */
 export function externalUrlToOpen(raw: string): string | null {
@@ -29,8 +29,10 @@ export function isTrustedSender(senderUrl: string | undefined | null, rendererDi
   try {
     const url = new URL(senderUrl)
     if (url.protocol !== 'file:') return false
-    const root = pathToFileURL(resolve(rendererDir) + sep).href.toLowerCase()
-    return url.href.toLowerCase().startsWith(root)
+    // Compared as paths, not as URL text: `~`, `[` and `]` in an install path
+    // are percent-encoded by one side and not the other.
+    const rel = relative(resolve(rendererDir).toLowerCase(), fileURLToPath(url).toLowerCase())
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
   } catch {
     return false
   }

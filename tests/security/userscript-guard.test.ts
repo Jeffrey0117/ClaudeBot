@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import path from 'node:path'
-import { isFetchAllowed, isInstagramUrl, safeDownloadName } from '../../src/bot/vision/userscript-guard.js'
+import { guardedFetch, isFetchAllowed, isInstagramUrl, isPrivateAddress, safeDownloadName } from '../../src/bot/vision/userscript-guard.js'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -50,6 +50,45 @@ describe('requests queued by the page', () => {
       const { calls } = await runXhr(url)
       expect(calls, url).toHaveLength(0)
     }
+  })
+})
+
+describe('a public URL that leads somewhere private', () => {
+  const publicDns = async (): Promise<string[]> => ['93.184.216.34']
+
+  it('is not followed when it redirects to this machine', async () => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (u: string) => {
+      seen.push(String(u))
+      return { status: 302, headers: new Headers({ location: 'http://127.0.0.1:3100/api/status' }) }
+    })
+    await expect(guardedFetch('https://public.example/go', {}, publicDns)).rejects.toThrow(/blocked/)
+    expect(seen).toEqual(['https://public.example/go'])
+  })
+
+  it('is refused when its name resolves to this machine or the LAN', async () => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (u: string) => { seen.push(String(u)); return { status: 200, headers: new Headers() } })
+    for (const address of ['127.0.0.1', '192.168.1.20', '::1', '::ffff:10.0.0.5', '169.254.169.254']) {
+      await expect(guardedFetch('https://rebind.example/', {}, async () => [address]), address).rejects.toThrow(/blocked/)
+    }
+    expect(seen).toEqual([])
+    expect(isPrivateAddress('93.184.216.34')).toBe(false)
+  })
+
+  it('drops the session cookie when a redirect leaves Instagram', async () => {
+    const seen: Array<{ url: string; cookie: string | undefined }> = []
+    vi.stubGlobal('fetch', async (u: string, init: { headers: Record<string, string> }) => {
+      seen.push({ url: String(u), cookie: init.headers.Cookie })
+      return String(u).includes('instagram.com')
+        ? { status: 302, headers: new Headers({ location: 'https://elsewhere.example/x' }) }
+        : { status: 200, headers: new Headers() }
+    })
+    await guardedFetch('https://www.instagram.com/p/1/', { headers: { Cookie: 'sessionid=SECRET' } }, publicDns)
+    expect(seen).toEqual([
+      { url: 'https://www.instagram.com/p/1/', cookie: 'sessionid=SECRET' },
+      { url: 'https://elsewhere.example/x', cookie: undefined },
+    ])
   })
 })
 

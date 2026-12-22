@@ -9,6 +9,7 @@ import { cancelAnyRunning } from '../../ai/registry.js'
 import { isChannelEnabled } from '../../ai/channel/opt-in-store.js'
 import { isChannelRunning, channelInterrupt } from '../../ai/channel/channel-runner.js'
 import { detectIgUrl, downloadIg } from '../commands/igdl.js'
+import { isHostRestricted } from '../../auth/host-access.js'
 import { transcribeVoiceFile } from './voice-handler.js'
 import { extractReplyQuote } from './reply-quote.js'
 import { scanProjects, resolveWorktreePath } from '../../config/projects.js'
@@ -149,7 +150,9 @@ export async function messageHandler(ctx: BotContext): Promise<void> {
 
   // Bare IG link → auto-download (post/reel). Only when the message IS a pasted
   // link (starts with http) so we don't hijack messages that mention a link.
-  if (/^https?:\/\//i.test(text.trim()) && detectIgUrl(text)) {
+  // Runs in the owner's browser with the owner's Instagram login: not for
+  // remote-only accounts or desktop clients.
+  if (/^https?:\/\//i.test(text.trim()) && detectIgUrl(text) && !isHostRestricted(chatId)) {
     await downloadIg(ctx, text)
     return
   }
@@ -347,9 +350,11 @@ export async function messageHandler(ctx: BotContext): Promise<void> {
   }
 
   // Smart parallel detection: suggest /parallel for multi-task messages
-  if (!getActiveJob(chatId) && isGitRepo(project.path)) {
+  // The text check is free; the git check starts a process. Ask git only when
+  // the message really looks like several tasks.
+  if (!getActiveJob(chatId)) {
     const suggestion = detectParallelCandidate(text)
-    if (suggestion && suggestion.tasks.length >= 2) {
+    if (suggestion && suggestion.tasks.length >= 2 && isGitRepo(project.path)) {
       const taskList = suggestion.tasks.map((t, i) => `${i + 1}. ${t}`).join('\n')
 
       await ctx.reply(

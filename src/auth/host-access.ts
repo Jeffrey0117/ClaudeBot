@@ -27,6 +27,19 @@ export function mayUseProject(chatId: number | undefined | null, projectPath: st
 }
 
 /**
+ * A restricted chat may only use the backends that carry the remote isolation
+ * flags. `bat-remote`, for one, runs on the owner's own host with the owner's
+ * token whatever the project path says — and the `ai:` button lets a client
+ * name any backend.
+ */
+const RESTRICTED_BACKENDS: ReadonlySet<string> = new Set(['claude', 'auto'])
+
+export function mayUseBackend(chatId: number | undefined | null, backend: string | undefined): boolean {
+  if (!isHostRestricted(chatId)) return true
+  return RESTRICTED_BACKENDS.has(backend ?? 'claude')
+}
+
+/**
  * The text as the command dispatcher will read it: invisible characters gone,
  * a fullwidth slash turned into `/`. Authorisation must look at this form —
  * checking the raw text let `<zero-width space>/deploy` and `／newbot` past

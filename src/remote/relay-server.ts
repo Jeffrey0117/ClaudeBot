@@ -423,9 +423,9 @@ export function startRelayServer(port: number): Server {
     console.log(`[relay] Server listening on port ${port}`)
   })
 
-  // 32 MB per message: file transfers are base64 (~27 MB for a 20 MB file);
-  // the ws default of 100 MiB is buffered before any credential is checked.
-  const wss = new WebSocketServer({ server: httpServer, maxPayload: 32 * 1024 * 1024 })
+  // Stated, not lowered: an agent returns several downloaded files as base64
+  // in one message, so the ws default of 100 MiB stays.
+  const wss = new WebSocketServer({ server: httpServer, maxPayload: 100 * 1024 * 1024 })
 
   // Ping all connected agents every 25s to keep WebSocket alive
   // (Cloudflare Tunnel, NAT routers, and proxies drop idle connections)
@@ -468,6 +468,12 @@ export function startRelayServer(port: number): Server {
         msg = JSON.parse(rawStr) as RelayInbound
       } catch {
         send(ws, { type: 'error', error: 'Invalid JSON' })
+        return
+      }
+      // `null`, a number or a string is valid JSON but not a message: reading
+      // `.type` off it would throw in this listener and take the bot down.
+      if (msg === null || typeof msg !== 'object' || Array.isArray(msg)) {
+        send(ws, { type: 'error', error: 'Invalid message' })
         return
       }
 

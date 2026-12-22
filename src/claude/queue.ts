@@ -3,7 +3,7 @@ import { acquireLock, releaseLock, waitForLock } from './file-lock.js'
 import { isRemotePath } from '../remote/pairing-store.js'
 import { isFlaudePath } from '../flaude/routes.js'
 import { env } from '../config/env.js'
-import { mayUseProject } from '../auth/host-access.js'
+import { mayUseBackend, mayUseProject } from '../auth/host-access.js'
 
 type ProcessFn = (item: QueueItem) => Promise<void>
 type LockNotifyFn = (chatId: number, projectName: string, holder: string) => void
@@ -86,7 +86,7 @@ export function enqueue(item: QueueItem): void {
   // The one door every AI run goes through. A remote-only account or a desktop
   // client may only run work on its paired machine — never in a project on the
   // bot host, whichever command, button or caption selected it.
-  if (!mayUseProject(item.chatId, item.project.path)) {
+  if (!mayUseProject(item.chatId, item.project.path) || !mayUseBackend(item.chatId, item.ai?.backend)) {
     console.error(`[queue] refused: chat ${item.chatId} is remote-only and asked for a host project`)
     refusedNotifyFn?.(item.chatId, '\u{1F6AB} 遠端帳號只能在已配對的電腦上工作。請先 /pair 或用 /projects 選遠端資料夾。')
     return

@@ -25,7 +25,10 @@ export function authMiddleware() {
     const text = msg?.text ?? msg?.caption ?? ''
     const command = commandOf(text)
 
-    if (PUBLIC_COMMANDS.has(command)) {
+    // Public commands are judged on typed text only: a photo captioned
+    // `/help …` is media for the AI, not a public command, and must not skip
+    // the login check below.
+    if (msg?.text !== undefined && PUBLIC_COMMANDS.has(command)) {
       return next()
     }
 

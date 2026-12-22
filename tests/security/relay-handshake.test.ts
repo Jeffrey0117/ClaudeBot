@@ -125,6 +125,27 @@ describe('empty pairing code', () => {
   })
 })
 
+describe('messages that are valid JSON but not a message', () => {
+  it('get an error back and do not take the relay down', async () => {
+    const answers = await new Promise<Array<{ type?: string; error?: string }>>((done) => {
+      const got: Array<{ type?: string; error?: string }> = []
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { 'CF-Connecting-IP': '198.51.100.50' } })
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'agent_register', code: 'GOODCODE' })))
+      ws.on('message', (raw) => {
+        got.push(JSON.parse(raw.toString()))
+        if (got.length === 1) { ws.send('null'); ws.send('42'); ws.send('"text"') }
+        if (got.length === 4) { ws.close(); done(got) }
+      })
+      ws.on('error', () => done(got))
+      setTimeout(() => done(got), 1500)
+    })
+    expect(answers[0].type).toBe('agent_registered')
+    expect(answers.slice(1).map((a) => a.error)).toEqual(['Invalid message', 'Invalid message', 'Invalid message'])
+    // First message of a fresh socket, too.
+    expect((await hello(null, '198.51.100.51')).type).toBe('error')
+  })
+})
+
 describe('wrong-guess limit', () => {
   it('stops an address that keeps guessing, even when its next guess is right', async () => {
     const attacker = '203.0.113.9'
