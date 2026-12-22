@@ -2,6 +2,20 @@
 
 ## Queue Processor Pipeline (`queue-processor.ts`)
 
+`queue-processor.ts` only starts a turn and wires the runner's callbacks; the steps live in `processor/`:
+
+| File | What it does |
+|------|--------------|
+| `context.ts` | `ProcessorContext` — the state one turn shares |
+| `turn-ui.ts` | Status message, typing, 5s status tick, /cancel reminder, tidbits, CLAUDE.md warning |
+| `session-notices.ts` | Session rotation, expiry notice, "/new" reminder |
+| `result-handler.ts` | The pipeline below, in order (`prepareReply` → `deliverReply`) |
+| `response-sender.ts` | Sends the answer: draft finalize or chunks, choice buttons, suggestions |
+| `cmd-directives.ts` | `@cmd` execution, with the confirm prompt for dangerous commands |
+| `auto-commit.ts`, `cross-project-dispatch.ts`, `remote-quota.ts`, `error-handler.ts` | One step each |
+
+The order of the steps is pinned by `tests/bot/queue-processor.test.ts` — run it after any change here.
+
 Claude's response flows through this pipeline:
 
 ```
