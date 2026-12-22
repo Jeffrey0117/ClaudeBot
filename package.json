@@ -40,7 +40,7 @@
     "playwright": "^1.58.2",
     "telegraf": "^4.16.3",
     "undici": "^7.22.0",
-    "ws": "^8.19.0",
+    "ws": "^8.22.3",
     "zod": "^3.23.0"
   },
   "devDependencies": {

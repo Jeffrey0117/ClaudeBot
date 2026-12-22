@@ -1,20 +1,9 @@
 import type { BotContext } from '../../types/context.js'
 import { autoAuth, isAuthenticated, isChatAllowed, isRemoteOnly } from '../../auth/auth-service.js'
 import { env } from '../../config/env.js'
+import { commandOf, isCommandAllowedFor, isRemoteCallbackAllowed } from '../../auth/host-access.js'
 
 const PUBLIC_COMMANDS = new Set(['/start', '/login', '/help'])
-
-/** Commands remote-only users are allowed to use */
-const REMOTE_ALLOWED_COMMANDS = new Set([
-  '/start', '/login', '/help', '/status', '/cancel', '/new',
-  '/pair', '/unpair', '/machines', '/model', '/projects', '/select', '/chat',
-])
-
-/** Callback-data prefixes remote-only users are allowed to tap (mirrors REMOTE_ALLOWED_COMMANDS). */
-const REMOTE_ALLOWED_CALLBACK_PREFIXES = [
-  'project:', 'rproject:', 'ai:', 'model:', 'machine:', 'unpair:',
-  'choice:', 'suggest:', 'confirm:', 'confirm_directive:', 'last_resend:', 'last_cancel:',
-] as const
 
 export function authMiddleware() {
   return async (ctx: BotContext, next: () => Promise<void>) => {
@@ -30,8 +19,11 @@ export function authMiddleware() {
       autoAuth(chatId)
     }
 
-    const text = (ctx.message && 'text' in ctx.message) ? ctx.message.text : ''
-    const command = text?.split(' ')[0] ?? ''
+    // The command as the dispatcher will read it (invisible characters and the
+    // fullwidth slash normalised), taken from the text OR the media caption.
+    const msg = ctx.message as { text?: string; caption?: string } | undefined
+    const text = msg?.text ?? msg?.caption ?? ''
+    const command = commandOf(text)
 
     if (PUBLIC_COMMANDS.has(command)) {
       return next()
@@ -39,7 +31,7 @@ export function authMiddleware() {
 
     // Remote-only users: block non-whitelisted commands, allow text/voice/photo
     if (isRemoteOnly(chatId)) {
-      if (command.startsWith('/') && !REMOTE_ALLOWED_COMMANDS.has(command)) {
+      if (!isCommandAllowedFor(chatId, text)) {
         await ctx.reply('\u{1F6AB} \u{9060}\u{7AEF}\u{5E33}\u{865F}\u{7121}\u{6CD5}\u{4F7F}\u{7528}\u{6B64}\u{6307}\u{4EE4}')
         return
       }
@@ -55,7 +47,7 @@ export function authMiddleware() {
       // ops, parallel jobs, directive confirms, or AI-initiated @cmd buttons.
       if (isRemoteOnly(chatId)) {
         const data = 'data' in ctx.callbackQuery ? ctx.callbackQuery.data ?? '' : ''
-        const allowed = REMOTE_ALLOWED_CALLBACK_PREFIXES.some((p) => data.startsWith(p))
+        const allowed = isRemoteCallbackAllowed(data)
         if (!allowed) {
           await ctx.answerCbQuery('\u{1F6AB} \u{9060}\u{7AEF}\u{5E33}\u{865F}\u{7121}\u{6CD5}\u{4F7F}\u{7528}\u{6B64}\u{64CD}\u{4F5C}')
           return

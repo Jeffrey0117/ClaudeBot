@@ -97,8 +97,19 @@ export function createLicense(plan: LicensePlan, label: string, durationDays = D
   return license
 }
 
+/**
+ * Look a key up among the stored licenses only. A plain `licenses[key]` also
+ * answers for `constructor`, `__proto__`, `toString`… — inherited values that
+ * are neither revoked nor expired, so they passed validation as a license.
+ */
+function ownLicense(licenses: Record<string, License>, key: string): License | undefined {
+  if (typeof key !== 'string' || !Object.hasOwn(licenses, key)) return undefined
+  const license = licenses[key]
+  return license && typeof license === 'object' ? license : undefined
+}
+
 export function getLicense(key: string): License | null {
-  return getStore().load().licenses[key] ?? null
+  return ownLicense(getStore().load().licenses, key) ?? null
 }
 
 export function listLicenses(): readonly License[] {
@@ -108,7 +119,7 @@ export function listLicenses(): readonly License[] {
 export function revokeLicense(key: string): boolean {
   const s = getStore()
   const data = s.load()
-  const license = data.licenses[key]
+  const license = ownLicense(data.licenses, key)
   if (!license) return false
   s.save({
     licenses: { ...data.licenses, [key]: { ...license, revoked: true } },
@@ -119,7 +130,7 @@ export function revokeLicense(key: string): boolean {
 export function renewLicense(key: string, durationDays = DEFAULT_DURATION_DAYS): boolean {
   const s = getStore()
   const data = s.load()
-  const license = data.licenses[key]
+  const license = ownLicense(data.licenses, key)
   if (!license) return false
 
   const base = Math.max(license.expiresAt, Date.now())
@@ -150,8 +161,9 @@ export function validateLicense(key: string): ValidateResult {
 
 /** Check if a license key has admin privileges. */
 export function isAdminLicense(key: string): boolean {
-  const license = getLicense(key)
-  return license?.admin === true
+  // A revoked or expired admin licence is no longer an admin.
+  const result = validateLicense(key)
+  return result.valid && result.license?.admin === true
 }
 
 // --- Quota ---
@@ -175,7 +187,7 @@ export interface ReserveResult {
 export function tryReserveLicense(key: string): ReserveResult {
   const s = getStore()
   const data = s.load()
-  const license = data.licenses[key]
+  const license = ownLicense(data.licenses, key)
   if (!license) return { allowed: false, reason: '序號不存在' }
 
   const validation = validateLicense(key)
@@ -217,7 +229,7 @@ export function tryReserveLicense(key: string): ReserveResult {
 export function settleLicense(key: string, turns: number): void {
   const s = getStore()
   const data = s.load()
-  const license = data.licenses[key]
+  const license = ownLicense(data.licenses, key)
   if (!license) return
 
   const now = Date.now()

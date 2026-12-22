@@ -11,6 +11,7 @@
 
 import type { WebSocket } from 'ws'
 import type { ChatMessage, ChatCallback, ChatVoice } from './chat-protocol.js'
+import { isHostRestricted, isRemoteCallbackAllowed } from '../auth/host-access.js'
 
 /**
  * Allowlist of commands Electron chat users can use.
@@ -132,6 +133,14 @@ export async function handleElectronChatCallback(
   virtualChatId: number,
   msg: ChatCallback,
 ): Promise<void> {
+  // This path does not go through the Telegram auth middleware, so the button
+  // whitelist is applied here: the client chooses `data` freely and could
+  // otherwise pick a host project or approve its own AI-proposed command.
+  if (typeof msg.data !== 'string' || (isHostRestricted(virtualChatId) && !isRemoteCallbackAllowed(msg.data))) {
+    sendText(ws, '\u{1F6AB} 遠端帳號無法使用此操作')
+    return
+  }
+
   const { autoAuth } = await import('../auth/auth-service.js')
   const { getBotInstance } = await import('../bot/bot.js')
   const { createFakeContext } = await import('../utils/fake-context.js')

@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import type { Telegraf } from 'telegraf'
 import type { BotContext } from '../types/context.js'
 import { splitText } from './text-splitter.js'
+import { isHostRestricted } from '../auth/host-access.js'
 
 // --- Types ---
 
@@ -414,6 +415,10 @@ export async function executePipeDirectives(
   chatId: number,
   telegram: Telegraf<BotContext>['telegram'],
 ): Promise<void> {
+  // @pipe calls CloudPipe with the owner's service token: never on behalf of
+  // a remote-only account or a desktop client.
+  if (isHostRestricted(chatId)) return
+
   const config = loadPipeConfig()
 
   for (const d of directives) {

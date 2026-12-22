@@ -8,7 +8,8 @@
  * The relay forwards tool_call/tool_result messages between proxy and agent.
  */
 
-import { createServer } from 'node:http'
+import { createServer, type Server } from 'node:http'
+import { callerAddress, createGuessLimiter, firstMessageSchema } from './relay-guard.js'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   findByCode,
@@ -73,9 +74,22 @@ const requestOrigins = new Map<string, Map<number, WebSocket>>()
 /** Agents that sent a graceful shutdown message: code → reason */
 const gracefulShutdowns = new Map<string, string>()
 
-/** Rate limiting: IP → { attempts, lastAttempt } */
-const rateLimits = new Map<string, { attempts: number; resetAt: number }>()
-const MAX_ATTEMPTS_PER_MINUTE = 5
+/** Wrong-guess limiter, shared by every way of presenting a code or a license. */
+const guesses = createGuessLimiter()
+
+interface Caller { readonly ip: string; readonly local: boolean }
+
+/** True (and the socket is told and closed) when this caller has run out of guesses. */
+function refuseIfBlocked(ws: WebSocket, caller: Caller): boolean {
+  if (caller.local || !guesses.isBlocked(caller.ip)) return false
+  send(ws, { type: 'error', error: 'Too many attempts. Try again later.' })
+  ws.close()
+  return true
+}
+
+function noteFailure(caller: Caller): void {
+  if (!caller.local) guesses.recordFailure(caller.ip)
+}
 
 let relayPort = 0
 
@@ -89,33 +103,19 @@ function send(ws: WebSocket, msg: AgentRegistered | ProxyConnected | RelayError 
   }
 }
 
-function isRateLimited(ip: string): boolean {
-  const now = Date.now()
-  const entry = rateLimits.get(ip)
-  if (!entry || now > entry.resetAt) {
-    rateLimits.set(ip, { attempts: 1, resetAt: now + 60_000 })
-    return false
-  }
-  entry.attempts++
-  return entry.attempts > MAX_ATTEMPTS_PER_MINUTE
-}
-
-function handleAgentRegister(ws: WebSocket, code: string, ip: string, baseDir?: string, agentHostname?: string): void {
+function handleAgentRegister(ws: WebSocket, code: string, caller: Caller, baseDir?: string, agentHostname?: string): boolean {
+  if (refuseIfBlocked(ws, caller)) return false
+  const ip = caller.ip
   const session = findByCode(code)
 
   // Allow registration if code is in pairing-store, used by an Electron virtual chat,
   // or is a valid license key (Electron agents authenticate with license key as code).
   const licenseValid = code.startsWith('CB-') && validateLicense(code).valid
   if (!session && !isCodeUsedByVirtualChat(code) && !licenseValid) {
-    // Only rate-limit INVALID codes — valid reconnects should always work
-    if (isRateLimited(ip)) {
-      send(ws, { type: 'error', error: 'Too many attempts. Try again later.' })
-      ws.close()
-      return
-    }
+    noteFailure(caller)
     send(ws, { type: 'error', error: 'Invalid pairing code' })
     ws.close()
-    return
+    return false
   }
 
   // Disconnect previous agent for this code if any
@@ -133,10 +133,13 @@ function handleAgentRegister(ws: WebSocket, code: string, ip: string, baseDir?: 
 
   const pasteId = getRelayPasteId()
   send(ws, { type: 'agent_registered', ...(pasteId ? { relayPasteId: pasteId } : {}) })
-  console.log(`[relay] Agent registered: code=${code} from=${ip}`)
+  console.log(`[relay] Agent registered: code=${code.slice(0, 2)}… from=${ip}`)
+  return true
 }
 
-function handleBatCredentialsRequest(ws: WebSocket, code: string, ip: string): void {
+function handleBatCredentialsRequest(ws: WebSocket, code: string, caller: Caller): void {
+  if (refuseIfBlocked(ws, caller)) return
+  const ip = caller.ip
   // The host serves the credential pack straight from its own env — the same
   // vars the bat-remote driver reads locally. Check config before consuming the
   // code so a misconfigured host doesn't burn the user's one-time code.
@@ -147,10 +150,7 @@ function handleBatCredentialsRequest(ws: WebSocket, code: string, ip: string): v
 
   const session = consumeBatCode(code)
   if (!session) {
-    if (isRateLimited(ip)) {
-      send(ws, { type: 'error', error: 'Too many attempts. Try again later.' })
-      return
-    }
+    noteFailure(caller)
     send(ws, { type: 'error', error: 'Invalid or expired pairing code' })
     return
   }
@@ -165,15 +165,19 @@ function handleBatCredentialsRequest(ws: WebSocket, code: string, ip: string): v
   if (ws.readyState === ws.OPEN) {
     ws.send(JSON.stringify(pack))
   }
-  console.log(`[relay] BAT credentials issued: code=${code} from=${ip}`)
+  console.log(`[relay] BAT credentials issued: code=${code.slice(0, 2)}… from=${ip}`)
 }
 
-function handleProxyConnect(ws: WebSocket, code: string): void {
+function handleProxyConnect(ws: WebSocket, code: string, caller: Caller): boolean {
+  // A proxy can run tools on the paired machine, so a wrong code here counts
+  // as a guess like anywhere else (it used to be unlimited and unlogged).
+  if (refuseIfBlocked(ws, caller)) return false
   const agent = agents.get(code)
   if (!agent || agent.ws.readyState !== agent.ws.OPEN) {
+    noteFailure(caller)
     send(ws, { type: 'error', error: 'No agent connected for this code' })
     ws.close()
-    return
+    return false
   }
 
   const proxyEntry: PairedProxy = { ws, code }
@@ -188,7 +192,7 @@ function handleProxyConnect(ws: WebSocket, code: string): void {
   }
 
   send(ws, { type: 'proxy_connected' })
-  console.log(`[relay] Proxy connected: code=${code}`)
+  console.log(`[relay] Proxy connected: code=${code.slice(0, 2)}…`)
 
   // Forward messages from proxy → agent (with origin tracking)
   // Parse only to extract type + id for routing, then forward raw to avoid re-serialization
@@ -213,6 +217,7 @@ function handleProxyConnect(ws: WebSocket, code: string): void {
   ws.on('close', () => {
     proxies.get(code)?.delete(proxyEntry)
   })
+  return true
 }
 
 function handleAgentMessage(_ws: WebSocket, code: string, msg: RelayInbound, rawStr: string): void {
@@ -365,7 +370,7 @@ export function getAgentHostname(code: string): string | undefined {
 /** Get the public URL for remote agents (tunnel or manual override). */
 export { getPublicRelayUrl } from './tunnel.js'
 
-export function startRelayServer(port: number): void {
+export function startRelayServer(port: number): Server {
   relayPort = port
 
   // Clear stale connected flags from previous run — process may have
@@ -418,7 +423,9 @@ export function startRelayServer(port: number): void {
     console.log(`[relay] Server listening on port ${port}`)
   })
 
-  const wss = new WebSocketServer({ server: httpServer })
+  // 32 MB per message: file transfers are base64 (~27 MB for a 20 MB file);
+  // the ws default of 100 MiB is buffered before any credential is checked.
+  const wss = new WebSocketServer({ server: httpServer, maxPayload: 32 * 1024 * 1024 })
 
   // Ping all connected agents every 25s to keep WebSocket alive
   // (Cloudflare Tunnel, NAT routers, and proxies drop idle connections)
@@ -451,7 +458,8 @@ export function startRelayServer(port: number): void {
     let role: 'unknown' | 'agent' | 'proxy' | 'electron_chat' = 'unknown'
     let assignedCode = ''
     let assignedVirtualChatId = 0
-    const ip = req.socket.remoteAddress ?? 'unknown'
+    let rejected = false
+    const caller = callerAddress(req)
 
     ws.on('message', (raw) => {
       const rawStr = typeof raw === 'string' ? raw : raw.toString()
@@ -463,42 +471,46 @@ export function startRelayServer(port: number): void {
         return
       }
 
-      // First message determines role
+      // First message determines role. The role is only taken once the
+      // credential has been accepted: a refused socket can still deliver
+      // frames it had already sent, and must not be treated as an agent or chat.
       if (role === 'unknown') {
-        if (msg.type === 'agent_register') {
-          role = 'agent'
-          assignedCode = msg.code
-          const regMsg = msg as import('./protocol.js').AgentRegister
-          handleAgentRegister(ws, msg.code, ip, regMsg.baseDir, regMsg.hostname)
-          return
-        }
-        if (msg.type === 'proxy_connect') {
-          role = 'proxy'
-          assignedCode = msg.code
-          handleProxyConnect(ws, msg.code)
-          return
-        }
-        if (msg.type === 'electron_chat_register') {
-          role = 'electron_chat'
-          const chatMsg = msg as ElectronChatRegister
-          handleElectronChatRegister(ws, chatMsg.code, chatMsg.clientId, ip)
-          return
-        }
-        if (msg.type === 'license_register') {
-          role = 'electron_chat'
-          const licMsg = msg as LicenseRegister
-          handleLicenseRegister(ws, licMsg.licenseKey, licMsg.clientId, ip)
-          return
-        }
-        if (msg.type === 'bat_credentials_request') {
-          // Short-lived request/response: hand back the BAT credential pack for a
-          // valid one-time code, then close. Never becomes a long-lived role.
-          handleBatCredentialsRequest(ws, msg.code, ip)
+        if (rejected) return
+        const parsed = firstMessageSchema.safeParse(msg)
+        if (!parsed.success) {
+          rejected = true
+          noteFailure(caller)
+          const isLicense = (msg as { type?: unknown } | null)?.type === 'license_register'
+          if (isLicense && ws.readyState === ws.OPEN) {
+            const err: LicenseError = { type: 'license_error', error: '序號無效' }
+            ws.send(JSON.stringify(err))
+          } else {
+            send(ws, { type: 'error', error: 'First message must be a valid agent_register, proxy_connect, electron_chat_register, license_register, or bat_credentials_request' })
+          }
           ws.close()
           return
         }
-        send(ws, { type: 'error', error: 'First message must be agent_register, proxy_connect, electron_chat_register, license_register, or bat_credentials_request' })
-        ws.close()
+        const first = parsed.data
+        let accepted = false
+        if (first.type === 'agent_register') {
+          accepted = handleAgentRegister(ws, first.code, caller, first.baseDir, first.hostname)
+          if (accepted) { role = 'agent'; assignedCode = first.code }
+        } else if (first.type === 'proxy_connect') {
+          accepted = handleProxyConnect(ws, first.code, caller)
+          if (accepted) { role = 'proxy'; assignedCode = first.code }
+        } else if (first.type === 'electron_chat_register') {
+          accepted = handleElectronChatRegister(ws, first.code, first.clientId)
+          if (accepted) role = 'electron_chat'
+        } else if (first.type === 'license_register') {
+          accepted = handleLicenseRegister(ws, first.licenseKey, first.clientId)
+          if (accepted) role = 'electron_chat'
+        } else {
+          // Short-lived request/response: hand back the BAT credential pack for a
+          // valid one-time code, then close. Never becomes a long-lived role.
+          handleBatCredentialsRequest(ws, first.code, caller)
+          ws.close()
+        }
+        if (!accepted) rejected = true
         return
       }
 
@@ -526,19 +538,17 @@ export function startRelayServer(port: number): void {
       }
     })
 
-    function handleElectronChatRegister(chatWs: WebSocket, code: string, clientId: string, chatIp: string): void {
+    function handleElectronChatRegister(chatWs: WebSocket, code: string, clientId: string): boolean {
+      if (refuseIfBlocked(chatWs, caller)) return false
+      const chatIp = caller.ip
       const session = findByCode(code)
       // Allow reconnection if code exists in pairing-store OR is a known Electron code
       // (pairing-store codes get recycled on /pair re-run, but virtual-chat-store retains them)
       if (!session && !isCodeUsedByVirtualChat(code)) {
-        if (isRateLimited(chatIp)) {
-          send(chatWs, { type: 'error', error: 'Too many attempts. Try again later.' })
-          chatWs.close()
-          return
-        }
+        noteFailure(caller)
         send(chatWs, { type: 'error', error: 'Invalid pairing code' })
         chatWs.close()
-        return
+        return false
       }
 
       const virtualChatId = getOrCreateVirtualChat(clientId, code)
@@ -556,21 +566,24 @@ export function startRelayServer(port: number): void {
       }
       chatWs.send(JSON.stringify(resp))
       console.log(`[relay] Electron chat registered: clientId=${clientId.slice(0, 8)}... chatId=${virtualChatId} from=${chatIp}`)
+      return true
     }
 
-    function handleLicenseRegister(licWs: WebSocket, licenseKey: string, clientId: string, licIp: string): void {
+    function handleLicenseRegister(licWs: WebSocket, licenseKey: string, clientId: string): boolean {
+      const licIp = caller.ip
+      if (!caller.local && guesses.isBlocked(caller.ip)) {
+        const err: LicenseError = { type: 'license_error', error: 'Too many attempts. Try again later.' }
+        licWs.send(JSON.stringify(err))
+        licWs.close()
+        return false
+      }
       const result = validateLicense(licenseKey)
       if (!result.valid) {
-        if (isRateLimited(licIp)) {
-          const err: LicenseError = { type: 'license_error', error: 'Too many attempts. Try again later.' }
-          licWs.send(JSON.stringify(err))
-          licWs.close()
-          return
-        }
+        noteFailure(caller)
         const err: LicenseError = { type: 'license_error', error: result.reason ?? '序號無效' }
         licWs.send(JSON.stringify(err))
         licWs.close()
-        return
+        return false
       }
 
       const virtualChatId = getOrCreateVirtualChatWithLicense(clientId, licenseKey)
@@ -588,6 +601,7 @@ export function startRelayServer(port: number): void {
       }
       licWs.send(JSON.stringify(resp))
       console.log(`[relay] License registered: key=${licenseKey.slice(0, 7)}... plan=${result.license!.plan} chatId=${virtualChatId} from=${licIp}`)
+      return true
     }
 
     ws.on('close', () => {
@@ -635,13 +649,5 @@ export function startRelayServer(port: number): void {
     })
   })
 
-  // Periodic cleanup of stale rate limit entries (every 5 min)
-  setInterval(() => {
-    const now = Date.now()
-    for (const [ip, entry] of rateLimits) {
-      if (now > entry.resetAt) {
-        rateLimits.delete(ip)
-      }
-    }
-  }, 5 * 60_000)
+  return httpServer
 }

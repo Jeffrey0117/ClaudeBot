@@ -11,6 +11,7 @@ import path from 'node:path'
 import { CdpClient, listTargets, findOrOpenPage } from './cdp-client.js'
 import { isCdpAvailable, ensureChromeCdp, CDP_PORT } from './chrome-cdp.js'
 import { buildGmShim, buildDownloadShim } from './gm-shim.js'
+import { isFetchAllowed, isInstagramUrl, safeDownloadName } from './userscript-guard.js'
 
 const BINDING = '__cbGM'
 const MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -57,17 +58,20 @@ function basenameFromUrl(url: string): string {
   }
 }
 
-async function serviceXhr(
+export async function serviceXhr(
   client: CdpClient,
   req: { id?: number; url?: string; method?: string; headers?: Record<string, string>; data?: string | null; responseType?: string },
   cookieHeader: string,
   logs: string[],
 ): Promise<void> {
   try {
+    // The page decides `req.url`: never fetch this machine's own services or
+    // the local network for it (the answer is handed back to the page).
+    if (!isFetchAllowed(String(req.url))) throw new Error('blocked URL')
     // For instagram.com requests, add the browser headers IG's API requires
     // (Referer/Origin/UA/CSRF/AppID) — Node fetch doesn't add them and IG 400s
     // without them. Script-set headers still win (spread after defaults).
-    const isIg = /instagram\.com/.test(String(req.url))
+    const isIg = isInstagramUrl(String(req.url))
     const defaults: Record<string, string> = {}
     if (isIg) {
       defaults.Referer = 'https://www.instagram.com/'
@@ -79,7 +83,8 @@ async function serviceXhr(
       if (csrf) defaults['X-CSRFToken'] = csrf[1]
     }
     const headers: Record<string, string> = { ...defaults, ...(req.headers ?? {}) }
-    if (cookieHeader && !Object.keys(headers).some((h) => h.toLowerCase() === 'cookie')) headers.Cookie = cookieHeader
+    // The Instagram session goes to Instagram only — it used to be attached to every host.
+    if (isIg && cookieHeader && !Object.keys(headers).some((h) => h.toLowerCase() === 'cookie')) headers.Cookie = cookieHeader
     const res = await fetch(String(req.url), { method: req.method ?? 'GET', headers, body: req.data ?? undefined })
     logs.push(`xhr ${res.status}: ${String(req.url).slice(0, 70)}`)
     const wantBinary = req.responseType === 'blob' || req.responseType === 'arraybuffer'
@@ -135,6 +140,7 @@ export async function runUserscript(
     const requireLibs: Array<{ url: string; code: string }> = []
     for (const u of opts.requires ?? []) {
       try {
+        if (!isFetchAllowed(u)) { logs.push(`require blocked: ${u}`); continue }
         const r = await fetch(u)
         if (r.ok) requireLibs.push({ url: u, code: await r.text() })
         else logs.push(`require ${r.status}: ${u}`)
@@ -143,6 +149,7 @@ export async function runUserscript(
     const resObj: Record<string, string> = {}
     for (const res of opts.resources ?? []) {
       try {
+        if (!isFetchAllowed(res.url)) { logs.push(`resource blocked: ${res.name}`); continue }
         const r = await fetch(res.url)
         if (r.ok) resObj[res.name] = await r.text()
         else logs.push(`resource ${r.status}: ${res.name}`)
@@ -266,6 +273,7 @@ export async function runUserscript(
 
     for (const req of downloadReqs.slice(0, 20)) {
       try {
+        if (!isFetchAllowed(req.url)) { logs.push(`fetch blocked: ${req.url}`); continue }
         const res = await fetch(req.url)
         if (!res.ok) {
           logs.push(`fetch ${res.status}: ${req.url}`)
@@ -296,7 +304,9 @@ export async function runUserscript(
       const used = new Set<string>()
       for (const f of files) {
         if (!f.base64) continue
-        let name = f.name || 'download'
+        // The name comes from the page: keep it inside `dir` (it could be
+        // `..\\..\\Startup\\x.bat`).
+        let name = safeDownloadName(f.name)
         while (used.has(name.toLowerCase())) {
           const dot = name.lastIndexOf('.')
           name = dot > 0 ? `${name.slice(0, dot)}_${Date.now() % 1000}${name.slice(dot)}` : `${name}_${Date.now() % 1000}`

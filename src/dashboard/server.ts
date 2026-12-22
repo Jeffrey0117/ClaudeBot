@@ -1,4 +1,4 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { readdir, readFile, writeFile, mkdir, stat, rm } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -15,6 +15,7 @@ import { readActivities, daysAgo, todayStart } from '../plugins/stats/activity-l
 import { scanGitActivity } from '../plugins/stats/git-scanner.js'
 import { handlePluginRoute } from './plugin-routes.js'
 import { handleCloudPipeEvent, type PushToChat } from './cloudpipe-webhook.js'
+import { checkReadAccess, checkWsAccess, isLoopbackOrigin, resolveStaticPath, type CallerInfo } from './access.js'
 
 const HEARTBEAT_DIR = join(process.cwd(), 'data', 'heartbeat')
 const COMMANDS_FILE = join(process.cwd(), 'data', 'commands.json')
@@ -30,18 +31,21 @@ const MAX_COMMANDS_KEPT = 200
 // to 127.0.0.1 and rejects cross-origin POSTs, so a remote host or a malicious
 // website cannot drive the bot (POST /api/commands is effectively RCE).
 const DASHBOARD_TOKEN = process.env.DASHBOARD_TOKEN || ''
+// Bind loopback by default — the API can drive the bot (POST /api/commands),
+// so it must NOT be exposed on the network. Override with DASHBOARD_HOST
+// (e.g. 0.0.0.0 for LAN access) only together with DASHBOARD_TOKEN.
+const DASHBOARD_HOST = process.env.DASHBOARD_HOST || '127.0.0.1'
 
 /** True if a request's Origin (if any) is a loopback origin. */
 function isLocalOrigin(req: IncomingMessage): boolean {
-  const origin = req.headers.origin
-  if (!origin) return true // non-browser / same-origin requests omit Origin
-  try {
-    const host = new URL(origin).hostname
-    return host === 'localhost' || host === '127.0.0.1' || host === '::1'
-  } catch {
-    return false
-  }
+  return isLoopbackOrigin(req.headers.origin)
 }
+
+function callerOf(req: IncomingMessage, url: URL): CallerInfo {
+  return { origin: req.headers.origin, host: req.headers.host, token: presentedToken(req, url) }
+}
+
+const ACCESS_POLICY = { token: DASHBOARD_TOKEN, bindHost: DASHBOARD_HOST }
 
 /** Returns the token presented by the request (header or query), if any. */
 function presentedToken(req: IncomingMessage, url: URL): string {
@@ -223,9 +227,18 @@ async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<voi
   }
 
   // --- Access control (defense-in-depth on top of the 127.0.0.1 bind) ---
-  // 1. Optional token gate: if DASHBOARD_TOKEN is configured, demand it.
-  if (DASHBOARD_TOKEN && presentedToken(req, url) !== DASHBOARD_TOKEN) {
-    sendJson(res, { error: 'Unauthorized' }, 401)
+  // 1. Host + token gate. A non-loopback Host on a loopback bind is a
+  //    DNS-rebinding page (it could read pairing codes with plain GETs); the
+  //    token, when configured, is required. The CloudPipe webhook is exempt
+  //    from the Host check only: it may arrive through a proxy and carries
+  //    its own secret.
+  const isWebhook = path === '/api/cloudpipe/event' && req.method === 'POST'
+  const access = checkReadAccess(
+    callerOf(req, url),
+    isWebhook ? { ...ACCESS_POLICY, bindHost: '' } : ACCESS_POLICY,
+  )
+  if (!access.ok) {
+    sendJson(res, { error: access.reason }, access.status)
     return
   }
   // 2. CSRF guard: a malicious website could fire a simple cross-origin POST
@@ -505,7 +518,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<voi
 }
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
-  let filePath = join(WEB_DIST, req.url === '/' ? 'index.html' : req.url ?? '')
+  // Never let the URL leave the web folder (`/../../.env`, encoded dots, backslashes).
+  const resolved = resolveStaticPath(WEB_DIST, req.url === '/' || !req.url ? '/index.html' : req.url)
+  if (!resolved) return false
+  let filePath = resolved
 
   try {
     const fileStat = await stat(filePath)
@@ -627,7 +643,7 @@ function trackCommand(commandId: string, project: string): void {
 
 // --- Main entry ---
 
-export function startDashboardServer(port: number, push?: PushToChat): void {
+export function startDashboardServer(port: number, push?: PushToChat): Server {
   pushToChat = push ?? null
 
   const server = createServer(async (req, res) => {
@@ -646,18 +662,27 @@ export function startDashboardServer(port: number, push?: PushToChat): void {
     }
   })
 
-  const wss = new WebSocketServer({ server })
+  // The socket broadcasts heartbeats (live pairing codes, project paths) and
+  // AI output. CORS does not cover WebSockets, so without this check any web
+  // page open on this PC could read them.
+  const wss = new WebSocketServer({
+    server,
+    verifyClient: (info, done) => {
+      const url = new URL(info.req.url ?? '/', 'http://localhost')
+      const verdict = checkWsAccess(callerOf(info.req, url), ACCESS_POLICY)
+      if (verdict.ok) done(true)
+      else done(false, verdict.status, verdict.reason)
+    },
+  })
   startWsRelay(wss)
 
-  // Bind loopback by default — the API can drive the bot (POST /api/commands),
-  // so it must NOT be exposed on the network. Override with DASHBOARD_HOST
-  // (e.g. 0.0.0.0 for LAN access) only together with DASHBOARD_TOKEN.
-  const host = process.env.DASHBOARD_HOST || '127.0.0.1'
+  const host = DASHBOARD_HOST
   if (host !== '127.0.0.1' && host !== 'localhost' && !DASHBOARD_TOKEN) {
     console.error(`[dashboard] WARNING: bound to ${host} without DASHBOARD_TOKEN — API is exposed unauthenticated.`)
   }
   server.listen(port, host, () => {
     console.log(`[dashboard] Server running at http://${host}:${port}`)
   })
+  return server
 }
 

@@ -20,6 +20,8 @@ import { existsSync } from 'node:fs'
 import type { Telegraf } from 'telegraf'
 import type { BotContext } from '../types/context.js'
 import { env } from '../config/env.js'
+import { isHostRestricted } from '../auth/host-access.js'
+import { refuseOutboundFile } from './file-guard.js'
 
 // --- Types ---
 
@@ -169,13 +171,19 @@ export async function executeUploadDirectives(
   telegram: Telegraf<BotContext>['telegram'],
   projectPath: string,
 ): Promise<void> {
+  // Remote-only accounts and desktop clients never get files off the bot host.
+  if (isHostRestricted(chatId)) return
+
   for (const d of directives) {
     try {
       const filePath = resolve(projectPath, d.path)
 
-      // Path traversal guard — must stay within project directory
-      if (!filePath.startsWith(projectPath)) {
-        telegram.sendMessage(chatId, '⚠️ @upload 失敗: 路徑不在專案目錄內').catch(() => {})
+      // Must stay inside the project (a bare prefix test let the sibling
+      // `Project--bot1/.env` through) and must not be a credentials file:
+      // the upload ends up at a public URL.
+      const refusal = refuseOutboundFile(projectPath, d.path)
+      if (refusal) {
+        telegram.sendMessage(chatId, `⚠️ @upload 失敗: ${refusal}`).catch(() => {})
         continue
       }
 

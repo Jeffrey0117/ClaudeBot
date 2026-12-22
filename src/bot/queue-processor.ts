@@ -43,6 +43,7 @@ import { env } from '../config/env.js'
 import { startDraft, updateDraft, finalizeDraft, cancelDraft, hasDraft, draftKeyFor } from './draft-sender.js'
 import path from 'node:path'
 import { isVirtualChat } from '../remote/virtual-chat-store.js'
+import { isHostRestricted } from '../auth/host-access.js'
 import { recordTurn } from './task-store.js'
 
 const TIMEOUT_MS = 30 * 60 * 1000
@@ -278,7 +279,10 @@ async function handleRunnerResult(ctx: ProcessorContext, result: AIResult): Prom
       ).catch(() => {})
     }
 
-    const detectedImages = detectImagePaths(responseText)
+    // Images named in the reply are sent from the bot host's disk — not for
+    // remote-only accounts or desktop clients (they could name any local picture).
+    const hostRestricted = isHostRestricted(ctx.item.chatId)
+    const detectedImages = hostRestricted ? [] : detectImagePaths(responseText)
     const validImages = detectedImages.filter((p) => existsSync(p))
 
     const failedImages: string[] = []
@@ -334,7 +338,9 @@ async function handleRunnerResult(ctx: ProcessorContext, result: AIResult): Prom
     // Execute @cmd directives AFTER main text is sent,
     // so restart confirmations etc. appear BELOW the response
     const CMD_TIMEOUT_MS = 60_000
-    for (const cmd of cmdDirectives) {
+    // @cmd runs bot commands on the host with the owner's powers: never for a
+    // remote-only account or a desktop client, confirmed or not.
+    for (const cmd of hostRestricted ? [] : cmdDirectives) {
       try {
         // Dangerous commands never auto-execute from AI output (prompt-injection
         // path via /bv, /sniff, browse) — ask the user with an inline confirm.

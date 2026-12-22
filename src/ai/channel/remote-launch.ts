@@ -4,6 +4,8 @@ import { getPairing } from '../../remote/pairing-store.js'
 import { getActiveMachine } from '../../bot/state.js'
 import { isVirtualChat, getVirtualChatPairingCode, getVirtualChatLicenseKey } from '../../remote/virtual-chat-store.js'
 import { isAdminLicense } from '../../remote/license-store.js'
+import { isHostRestricted } from '../../auth/host-access.js'
+import { REMOTE_DISALLOWED_TOOLS } from '../../claude/remote-isolation.js'
 import { getRelayPort, getAgentBaseDir } from '../../remote/relay-server.js'
 import { generateRemoteMcpConfig, cleanupRemoteMcpConfig } from '../../remote/mcp-config-generator.js'
 import { buildRemoteSystemBlock } from '../../claude/claude-runner.js'
@@ -34,7 +36,7 @@ export function resolveChannelLaunch(opts: {
   const pairing = (env.REMOTE_ENABLED && opts.chatId != null)
     ? getPairing(opts.chatId, opts.threadId, activeMachine) : null
   const isRemote = opts.chatId != null && (
-    pairing?.connected === true || isVirtualChat(opts.chatId)
+    pairing?.connected === true || isVirtualChat(opts.chatId) || isHostRestricted(opts.chatId)
   )
 
   if (!isRemote) {
@@ -82,7 +84,7 @@ export function resolveChannelLaunch(opts: {
 
   const disallowedTools: string[] | undefined = isAdmin
     ? undefined
-    : ['Bash', 'Write', 'Edit', 'Read', 'Glob', 'Grep', 'NotebookEdit']
+    : [...REMOTE_DISALLOWED_TOOLS]
 
   return {
     cfg: {
@@ -91,6 +93,8 @@ export function resolveChannelLaunch(opts: {
       systemPrompt,
       mcpConfigPaths: mcpPaths,
       disallowedTools,
+      // Non-admin remote sessions do not inherit the owner's own MCP servers.
+      strictMcpConfig: !isAdmin,
       maxTurns: opts.maxTurns,
       cleanup: generated != null
         ? () => { cleanupRemoteMcpConfig(generated as string) }

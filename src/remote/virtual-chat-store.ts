@@ -70,7 +70,7 @@ function generateVirtualChatId(clientId: string, data: VirtualChatData): number 
 export function getOrCreateVirtualChat(clientId: string, pairingCode: string): number {
   ensureLoaded()
   const data = store.load()
-  const existing = data[clientId]
+  const existing = Object.hasOwn(data, clientId) ? data[clientId] : undefined
 
   if (existing) {
     store.save({
@@ -111,6 +111,9 @@ export function getVirtualChatPairingCode(chatId: number): string | null {
 
 /** Check if a pairing code is referenced by any virtual chat (Electron embedded agent). */
 export function isCodeUsedByVirtualChat(code: string): boolean {
+  // License clients are stored with an empty pairing code; an empty code must
+  // never count as "known", or anyone could register with `code: ""`.
+  if (typeof code !== 'string' || code === '') return false
   const data = store.load()
   return Object.values(data).some((entry) => entry.pairingCode === code)
 }
@@ -119,7 +122,7 @@ export function isCodeUsedByVirtualChat(code: string): boolean {
 export function getOrCreateVirtualChatWithLicense(clientId: string, licenseKey: string): number {
   ensureLoaded()
   const data = store.load()
-  const existing = data[clientId]
+  const existing = Object.hasOwn(data, clientId) ? data[clientId] : undefined
 
   if (existing) {
     store.save({

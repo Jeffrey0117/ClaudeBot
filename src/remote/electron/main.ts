@@ -15,6 +15,7 @@ import { WebSocket } from 'ws'
 import { discoverRelayUrl as findRelayUrl } from './relay-discovery.js'
 import { checkForUpdate } from './update-check.js'
 import { createElectronConfigStore } from './electron-config.js'
+import { externalUrlToOpen, isSamePageNavigation, isTrustedSender } from './nav-guard.js'
 
 // --- GPU workaround: remote desktop / VM environments hang on GPU init ---
 app.disableHardwareAcceleration()
@@ -248,7 +249,42 @@ function disconnect(): void {
 
 // --- IPC handlers ---
 
-ipcMain.handle('connect', async (_event, relayUrl: string, code: string, baseDir: string) => {
+/**
+ * ipcMain.handle, answered only for the bundled page. A page the window was
+ * tricked into loading would otherwise inherit the whole bridge (pair to any
+ * relay, read the licence key, send messages as the user).
+ */
+function handleTrusted(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
+  ipcMain.handle(channel, (event, ...args) => {
+    const senderUrl = event.senderFrame?.url ?? event.sender.getURL()
+    if (!isTrustedSender(senderUrl, resolveAsset('renderer', '.'))) {
+      elog(`[electron] refused IPC "${channel}" from ${String(senderUrl).slice(0, 120)}`)
+      throw new Error('untrusted sender')
+    }
+    return listener(event, ...args)
+  })
+}
+
+/** Links go to the system browser (http/https only); the app window never leaves its page. */
+function openOutside(url: string): void {
+  const safe = externalUrlToOpen(url)
+  if (safe) shell.openExternal(safe).catch(() => {})
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    openOutside(url)
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    if (isSamePageNavigation(contents.getURL(), url)) return
+    event.preventDefault()
+    openOutside(url)
+  })
+  contents.on('will-attach-webview', (event) => event.preventDefault())
+})
+
+handleTrusted('connect', async (_event, relayUrl: string, code: string, baseDir: string) => {
   const resolvedDir = resolve(baseDir || getProjectsBaseDir())
   // Lazy-load tool-handlers only in agent mode (heavy module with child_process deps)
   const { createToolDispatcher } = await import('../tool-handlers/index.js')
@@ -258,11 +294,11 @@ ipcMain.handle('connect', async (_event, relayUrl: string, code: string, baseDir
   connectToRelay(relayUrl, code)
 })
 
-ipcMain.handle('disconnect', () => {
+handleTrusted('disconnect', () => {
   disconnect()
 })
 
-ipcMain.handle('chat-disconnect', () => {
+handleTrusted('chat-disconnect', () => {
   disconnectChat()
 })
 
@@ -380,7 +416,7 @@ function disconnectChat(): void {
 
 // --- Chat mode IPC handlers ---
 
-ipcMain.handle('chat-connect', (_event, relayUrl: string, code: string) => {
+handleTrusted('chat-connect', (_event, relayUrl: string, code: string) => {
   chatRelayUrl = relayUrl
   chatCode = code
   chatShouldReconnect = true
@@ -388,7 +424,7 @@ ipcMain.handle('chat-connect', (_event, relayUrl: string, code: string) => {
   connectChat(relayUrl, code)
 })
 
-ipcMain.handle('pair-connect', async (_event, relayUrl: string, code: string) => {
+handleTrusted('pair-connect', async (_event, relayUrl: string, code: string) => {
   // Save URL for next session
   saveConfig({ relayUrl })
 
@@ -407,7 +443,7 @@ ipcMain.handle('pair-connect', async (_event, relayUrl: string, code: string) =>
   connectToRelay(relayUrl, code)
 })
 
-ipcMain.handle('send-message', (_event, text: string) => {
+handleTrusted('send-message', (_event, text: string) => {
   if (!chatWs || chatWs.readyState !== chatWs.OPEN) return
   chatWs.send(JSON.stringify({
     type: 'chat_message',
@@ -416,7 +452,7 @@ ipcMain.handle('send-message', (_event, text: string) => {
   }))
 })
 
-ipcMain.handle('send-voice', (_event, audioBase64: string, mime: string) => {
+handleTrusted('send-voice', (_event, audioBase64: string, mime: string) => {
   if (!chatWs || chatWs.readyState !== chatWs.OPEN) return false
   chatWs.send(JSON.stringify({
     type: 'chat_voice',
@@ -427,7 +463,7 @@ ipcMain.handle('send-voice', (_event, audioBase64: string, mime: string) => {
   return true
 })
 
-ipcMain.handle('send-callback', (_event, data: string, msgId: number) => {
+handleTrusted('send-callback', (_event, data: string, msgId: number) => {
   if (!chatWs || chatWs.readyState !== chatWs.OPEN) return
   chatWs.send(JSON.stringify({
     type: 'chat_callback',
@@ -528,7 +564,7 @@ function connectLicense(relayUrl: string, licenseKey: string): void {
   })
 }
 
-ipcMain.handle('license-connect', async (_event, licenseKey: string) => {
+handleTrusted('license-connect', async (_event, licenseKey: string) => {
   const config = loadConfig()
   const relayUrl = config.relayUrl ?? DEFAULT_RELAY_URL
 
@@ -547,15 +583,15 @@ ipcMain.handle('license-connect', async (_event, licenseKey: string) => {
   connectToRelay(relayUrl, licenseKey)
 })
 
-ipcMain.handle('get-license-key', () => {
+handleTrusted('get-license-key', () => {
   return loadConfig().licenseKey ?? null
 })
 
-ipcMain.handle('get-relay-url', () => {
+handleTrusted('get-relay-url', () => {
   return loadConfig().relayUrl ?? ''
 })
 
-ipcMain.handle('discover-relay-url', async () => {
+handleTrusted('discover-relay-url', async () => {
   const url = await discoverRelayUrl()
   if (url) {
     // Convert wss:// relay URL back for display/storage
@@ -564,24 +600,24 @@ ipcMain.handle('discover-relay-url', async () => {
   return url ?? ''
 })
 
-ipcMain.handle('set-relay-url', (_event, url: string) => {
+handleTrusted('set-relay-url', (_event, url: string) => {
   saveConfig({ relayUrl: url })
   return url
 })
 
 // --- Window control IPC handlers ---
 
-ipcMain.handle('window-minimize', () => mainWindow?.minimize())
-ipcMain.handle('window-close', () => mainWindow?.close())
+handleTrusted('window-minimize', () => mainWindow?.minimize())
+handleTrusted('window-close', () => mainWindow?.close())
 
-ipcMain.handle('toggle-always-on-top', () => {
+handleTrusted('toggle-always-on-top', () => {
   if (!mainWindow) return false
   const next = !mainWindow.isAlwaysOnTop()
   mainWindow.setAlwaysOnTop(next)
   return next
 })
 
-ipcMain.handle('set-projects-dir', async (_event, dir: string) => {
+handleTrusted('set-projects-dir', async (_event, dir: string) => {
   const resolvedDir = resolve(dir)
   saveConfig({ projectsBaseDir: resolvedDir })
   // Recreate tool dispatcher with new base dir
@@ -591,7 +627,7 @@ ipcMain.handle('set-projects-dir', async (_event, dir: string) => {
   return resolvedDir
 })
 
-ipcMain.handle('get-projects-dir', () => {
+handleTrusted('get-projects-dir', () => {
   return getProjectsBaseDir()
 })
 
@@ -599,7 +635,7 @@ let isCompact = false
 const FULL_SIZE = { width: 420, height: 640 }
 const COMPACT_SIZE = { width: 340, height: 280 }
 
-ipcMain.handle('toggle-compact', () => {
+handleTrusted('toggle-compact', () => {
   if (!mainWindow) return false
   isCompact = !isCompact
   const size = isCompact ? COMPACT_SIZE : FULL_SIZE

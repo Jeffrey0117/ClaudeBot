@@ -13,6 +13,7 @@ import { writeFile, mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BotContext } from '../../types/context.js'
 import { runIgPostScript, IG_VIDEOS_DIR } from '../commands/ig-post.js'
+import { isHostRestricted } from '../../auth/host-access.js'
 
 const TELEGRAM_BOT_FILE_LIMIT = 20 * 1024 * 1024
 
@@ -120,6 +121,11 @@ async function saveIncomingIgMedia(
 export async function videoHandler(ctx: BotContext): Promise<void> {
   const message = ctx.message
   if (!message || !('video' in message) || !message.video) return
+  // Saves to the owner's Videos folder and can post from the owner's browser.
+  if (isHostRestricted(ctx.chat?.id)) {
+    await ctx.reply('\u{1F6AB} 遠端帳號無法使用此功能')
+    return
+  }
 
   const caption = ('caption' in message ? message.caption : '') ?? ''
   await saveIncomingIgMedia(ctx, {

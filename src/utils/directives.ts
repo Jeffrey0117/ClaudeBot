@@ -23,6 +23,8 @@ import type { Telegraf } from 'telegraf'
 import type { BotContext } from '../types/context.js'
 import { addPin, removePin, updatePin } from '../bot/context-pin-store.js'
 import { addLearnedRule } from '../bot/learned-rules-store.js'
+import { isHostRestricted } from '../auth/host-access.js'
+import { isSensitiveFile } from './file-guard.js'
 
 // --- Types ---
 
@@ -173,6 +175,8 @@ export async function executeDirectives(
     try {
       switch (d.type) {
         case 'file':
+          // Remote-only accounts and desktop clients never get files off the bot host.
+          if (isHostRestricted(chatId)) break
           await executeFile(d, chatId, telegram, projectPath)
           break
         case 'confirm':
@@ -233,6 +237,13 @@ async function executeFile(
   if (projectPath && !isFileWithinProject(projectPath, d.path)) {
     console.error(`[directive] @file blocked path traversal: ${d.path}`)
     telegram.sendMessage(chatId, `⚠️ 拒絕存取專案目錄外的檔案: \`${d.path}\``, { parse_mode: 'Markdown' }).catch(() => {})
+    return
+  }
+
+  // Credentials stay on the machine even when they sit inside the project.
+  if (isSensitiveFile(filePath)) {
+    console.error(`[directive] @file blocked credentials file: ${d.path}`)
+    telegram.sendMessage(chatId, '⚠️ 這個檔案含有金鑰或登入資料，不能送出').catch(() => {})
     return
   }
 

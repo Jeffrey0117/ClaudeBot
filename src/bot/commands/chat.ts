@@ -1,11 +1,18 @@
 import type { BotContext } from '../../types/context.js'
 import { setUserProject } from '../state.js'
+import { isHostRestricted } from '../../auth/host-access.js'
 
 const GENERAL_PROJECT = { name: 'general', path: process.cwd() }
 
 export async function chatCommand(ctx: BotContext): Promise<void> {
   const chatId = ctx.chat?.id
   if (!chatId) return
+
+  // General mode runs in a folder on the bot host.
+  if (isHostRestricted(chatId)) {
+    await ctx.reply('\u{1F6AB} 遠端帳號無法使用此指令')
+    return
+  }
 
   const threadId = ctx.message && 'message_thread_id' in ctx.message
     ? ctx.message.message_thread_id

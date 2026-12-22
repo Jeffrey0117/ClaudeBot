@@ -8,8 +8,17 @@ const PATH_REGEX = new RegExp(
   'gi'
 )
 
+/** `//host/share/..` or `\\\\host\\share\\..` — never touched: opening one reaches out to that host. */
+export function isNetworkPath(p: string): boolean {
+  return /^[\\/]{2}/.test(p)
+}
+
 export function detectImagePaths(text: string): readonly string[] {
-  const matches = text.match(PATH_REGEX)
+  // URLs first: `https://host/share/a.png` otherwise matches as `//host/share/a.png`,
+  // which Windows reads as the network share \\host\share — checking whether
+  // it exists makes this PC connect (and offer its login) to that host.
+  const withoutUrls = text.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
+  const matches = withoutUrls.match(PATH_REGEX)
   if (!matches) return []
-  return [...new Set(matches)]
+  return [...new Set(matches)].filter((p) => !isNetworkPath(p))
 }

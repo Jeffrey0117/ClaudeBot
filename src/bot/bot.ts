@@ -73,6 +73,8 @@ import { photoHandler, documentHandler } from './handlers/photo-handler.js'
 import { videoHandler } from './handlers/ig-media-handler.js'
 import { voiceHandler } from './handlers/voice-handler.js'
 import { setAllotRejectNotify } from './ordered-message-buffer.js'
+import { isHostRestricted, normalizeCommandText } from '../auth/host-access.js'
+import { setEnqueueRefusedNotify } from '../claude/queue.js'
 import { warmupSherpa, isSherpaAvailable } from '../asr/sherpa-client.js'
 import { scanProjects } from '../config/projects.js'
 import { setupQueueProcessor } from './queue-processor.js'
@@ -323,17 +325,16 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
   setAllotRejectNotify((chatId, text) => {
     bot.telegram.sendMessage(chatId, text).catch(() => {})
   })
+  setEnqueueRefusedNotify((chatId, text) => {
+    bot.telegram.sendMessage(chatId, text).catch(() => {})
+  })
 
   // Plugin interceptor — dynamic command dispatch + message handlers
   // Catches plugin commands installed after startup (e.g., via /install)
   // Also normalizes pasted text with invisible Unicode chars (zero-width, fullwidth slash)
   bot.on('text', async (ctx, next) => {
     const raw = ctx.message?.text ?? ''
-    const text = raw
-      .replace(/[\u200B\u200C\u200D\u200E\u200F\uFEFF\u00AD]/g, '')
-      .replace(/\u00A0/g, ' ')
-      .replace(/^\uFF0F/, '/')
-      .trim()
+    const text = normalizeCommandText(raw)
     if (text.startsWith('/')) {
       const cmdName = text.slice(1).split(/[@\s]/)[0]
       if (cmdName && isPluginCommand(cmdName)) {
@@ -390,7 +391,7 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
   bot.on('text', async (ctx, next) => {
     const text = (ctx.message && 'text' in ctx.message) ? ctx.message.text ?? '' : ''
     const intent = detectDeployIntent(text)
-    if (!intent) return next()
+    if (!intent || isHostRestricted(ctx.chat?.id)) return next()
     try {
       const handled = await runDeployFromIntent(ctx, intent)
       if (handled) return
@@ -406,7 +407,7 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
   bot.on('text', async (ctx, next) => {
     const text = (ctx.message && 'text' in ctx.message) ? ctx.message.text ?? '' : ''
     const intent = detectOpsIntent(text)
-    if (!intent) return next()
+    if (!intent || isHostRestricted(ctx.chat?.id)) return next()
     try {
       const handled = await runOpsIntent(ctx, intent)
       if (handled) return

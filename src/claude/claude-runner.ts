@@ -15,6 +15,8 @@ import { getRelayPort, getAgentBaseDir } from '../remote/relay-server.js'
 import { generateRemoteMcpConfig, cleanupRemoteMcpConfig } from '../remote/mcp-config-generator.js'
 import { isVirtualChat, getVirtualChatPairingCode, getVirtualChatLicenseKey } from '../remote/virtual-chat-store.js'
 import { isAdminLicense } from '../remote/license-store.js'
+import { isHostRestricted } from '../auth/host-access.js'
+import { REMOTE_ISOLATION_ARGS } from './remote-isolation.js'
 import { buildMemoryParts, buildDigestParts } from '../utils/context-parts.js'
 
 export type OnTextDelta = (text: string, accumulated: string) => void
@@ -358,9 +360,12 @@ export function runClaude(options: RunOptions): void {
   // Determine if this is a remote session (paired Telegram user OR virtual Electron chat)
   // Virtual Electron chats are ALWAYS remote — no REMOTE_ENABLED gate needed
   const activeMchForSession = options.chatId ? getActiveMachine(options.chatId, options.threadId) : undefined
+  // A remote-only account is treated as remote even with no machine connected:
+  // isolation follows who is asking, not whether a pairing happens to be live.
   const isRemoteSession = options.chatId && (
     (env.REMOTE_ENABLED && getPairing(options.chatId, options.threadId, activeMchForSession)?.connected === true) ||
-    isVirtualChat(options.chatId)
+    isVirtualChat(options.chatId) ||
+    isHostRestricted(options.chatId)
   )
 
   const mcpConfigs: string[] = []
@@ -411,7 +416,7 @@ export function runClaude(options: RunOptions): void {
       (!!options.chatId && isVirtualChat(options.chatId) &&
         isAdminLicense(getVirtualChatLicenseKey(options.chatId) ?? ''))
     if (!isAdminSession) {
-      args.push('--disallowedTools', 'Bash,Write,Edit,Read,Glob,Grep,NotebookEdit')
+      args.push(...REMOTE_ISOLATION_ARGS)
     }
   }
 

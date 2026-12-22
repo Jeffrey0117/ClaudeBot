@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { basename, extname, resolve } from 'node:path'
 import type { Telegraf } from 'telegraf'
 import type { BotContext } from '../types/context.js'
+import { isHostRestricted } from '../auth/host-access.js'
 import {
   MAX_PAGE_BYTES,
   defaultPagesDir,
@@ -100,6 +101,8 @@ export async function executePageDirectives(
   telegram: Telegraf<BotContext>['telegram'],
   projectPath: string,
 ): Promise<void> {
+  // Publishes a file from the bot host: not for remote-only accounts or desktop clients.
+  if (isHostRestricted(chatId)) return
   const publicBase = await resolvePublicBase()
   for (const directive of directives) {
     try {

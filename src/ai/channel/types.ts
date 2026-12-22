@@ -7,6 +7,8 @@ export interface SessionLaunchConfig {
   readonly systemPrompt: string
   readonly mcpConfigPaths: readonly string[]
   readonly disallowedTools?: readonly string[]
+  /** Load only the MCP servers listed in mcpConfigPaths (no user/project servers). */
+  readonly strictMcpConfig?: boolean
   readonly maxTurns?: number
   /** If set, the session starts with `--resume <id>` so context survives a cold
    *  start (after idle-sweep / bot restart). Ignored once a warm session exists. */
