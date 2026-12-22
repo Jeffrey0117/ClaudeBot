@@ -14,6 +14,7 @@ import type { BotContext } from '../../types/context.js'
 import { join, resolve, relative, basename } from 'node:path'
 import { stat, readdir, writeFile, mkdir, readFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
+import { homedir } from 'node:os'
 import { runIgCdpPost, runIgCdpResume } from '../vision/ig-cdp-flow.js'
 import { getPairing } from '../../remote/pairing-store.js'
 import { remoteToolCall } from '../../remote/relay-client.js'
@@ -29,7 +30,7 @@ import {
 // --- Constants ---
 
 const TEMPLATES_DIR = join(process.cwd(), 'data', 'ig-templates')
-export const IG_VIDEOS_DIR = process.env.IG_VIDEOS_DIR ?? 'C:\\Users\\jeffb\\Videos'
+export const IG_VIDEOS_DIR = process.env.IG_VIDEOS_DIR ?? join(homedir(), 'Videos')
 
 // --- Types ---
 

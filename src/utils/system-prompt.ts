@@ -102,18 +102,6 @@ export function reloadSystemPrompt(): string {
   return getSystemPrompt()
 }
 
-/** Reload only the CTX spec from disk. */
-export function reloadCtxSpec(): string {
-  ctxSpec = null
-  return loadCtxSpec()
-}
-
-/** Reload only the subagent spec from disk. */
-export function reloadSubagentSpec(): string {
-  subagentSpec = null
-  return loadSubagentSpec()
-}
-
 /** Reload all spec files (CTX + subagent) from disk. */
 export function reloadAllSpecs(): void {
   ctxSpec = null

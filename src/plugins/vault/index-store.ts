@@ -124,11 +124,6 @@ export function addEntry(entry: IndexEntry): void {
   }
 }
 
-/** Write any queued entries now (e.g. before reporting stats). */
-export function flushIndex(): void {
-  flushPending()
-}
-
 export function getEntryById(chatId: number, messageId: number): IndexEntry | null {
   return getEntries().find(e => e.chatId === chatId && e.messageId === messageId) ?? null
 }
@@ -166,18 +161,6 @@ export function addTag(chatId: number, messageId: number, tag: string): boolean 
 
   const updated = [...entries]
   updated[idx] = { ...entry, tags: [...entry.tags, tag] }
-  saveEntries(updated)
-  return true
-}
-
-export function removeTag(chatId: number, messageId: number, tag: string): boolean {
-  const entries = getEntries()
-  const idx = entries.findIndex(e => e.chatId === chatId && e.messageId === messageId)
-  if (idx === -1) return false
-
-  const entry = entries[idx]
-  const updated = [...entries]
-  updated[idx] = { ...entry, tags: entry.tags.filter(t => t !== tag) }
   saveEntries(updated)
   return true
 }

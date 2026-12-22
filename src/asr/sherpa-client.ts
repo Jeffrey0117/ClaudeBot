@@ -350,25 +350,6 @@ export async function transcribeAudio(wavPath: string): Promise<AsrResult> {
   return transcribeLocal(wavPath)
 }
 
-/**
- * Push additional hotwords to the running Sherpa server.
- * Words should be space-separated characters for Chinese,
- * or plain English words (e.g. "ClaudeBot", "WeeTube").
- */
-export async function addHotwords(words: readonly string[]): Promise<void> {
-  if (words.length === 0) return
-  try {
-    ensureProcess()
-    await sendCommand({
-      action: 'set_hotwords',
-      config: { words: [...words] },
-    })
-    console.log(`[sherpa] Injected ${words.length} hotwords:`, words.slice(0, 10).join(', '))
-  } catch (err) {
-    console.warn('[sherpa] Failed to set hotwords:', err)
-  }
-}
-
 /** Check if Sherpa ASR is available (env var set or sibling repo exists). */
 export function isSherpaAvailable(): boolean {
   try {
@@ -393,18 +374,6 @@ export function warmupSherpa(): void {
     console.error('[sherpa] warmup OK — process spawned')
   } catch (err) {
     console.error('[sherpa] warmup FAILED:', err instanceof Error ? err.message : err)
-  }
-}
-
-export function getSherpaStatus(): {
-  readonly running: boolean
-  readonly crashed: boolean
-  readonly recentCrashes: number
-} {
-  return {
-    running: proc !== null,
-    crashed: gavUp,
-    recentCrashes: crashTimestamps.length,
   }
 }
 

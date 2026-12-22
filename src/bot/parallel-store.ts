@@ -75,11 +75,6 @@ export function clearActiveJob(chatId: number): void {
   activeJobs.delete(chatId)
 }
 
-/** Get all active jobs (for completion hook iteration). */
-export function getAllActiveJobs(): ReadonlyMap<number, ParallelJob> {
-  return activeJobs
-}
-
 /**
  * Mark a task as completed by its worktree path (immutable update).
  * Returns true if all tasks in the job are now done.
@@ -95,29 +90,6 @@ export function markTaskCompleted(
   const updatedTasks = job.tasks.map((t) =>
     normPath(t.worktreePath) === target && t.status === 'running'
       ? { ...t, status: 'completed' as const }
-      : t,
-  )
-
-  activeJobs.set(chatId, { ...job, tasks: updatedTasks })
-  return isJobDone(chatId)
-}
-
-/**
- * Mark a task as errored by its worktree path (immutable update).
- * Returns true if all tasks in the job are now done (completed or errored).
- */
-export function markTaskError(
-  chatId: number,
-  worktreePath: string,
-  error: string,
-): boolean {
-  const job = activeJobs.get(chatId)
-  if (!job) return false
-
-  const target = normPath(worktreePath)
-  const updatedTasks = job.tasks.map((t) =>
-    normPath(t.worktreePath) === target && t.status === 'running'
-      ? { ...t, status: 'error' as const, error }
       : t,
   )
 

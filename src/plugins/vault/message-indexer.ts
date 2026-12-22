@@ -107,22 +107,3 @@ export async function indexMessage(ctx: BotContext): Promise<boolean> {
   return false  // never consume
 }
 
-/**
- * Index a bot reply (called after bot sends a message).
- * This is optional — can be called from queue-processor if desired.
- */
-export function indexBotReply(chatId: number, messageId: number, text: string): void {
-  try {
-    addEntry({
-      messageId,
-      chatId,
-      type: 'text',
-      timestamp: Date.now(),
-      fromBot: true,
-      preview: text.slice(0, 100).replace(/\n/g, ' '),
-      tags: [],
-    })
-  } catch {
-    // Silent
-  }
-}

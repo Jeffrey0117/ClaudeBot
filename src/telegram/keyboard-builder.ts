@@ -69,9 +69,3 @@ export function buildModelKeyboard(current: AIModelSelection) {
   return Markup.inlineKeyboard(rows)
 }
 
-export function buildConfirmKeyboard(action: string) {
-  return Markup.inlineKeyboard([
-    Markup.button.callback('Yes', `confirm:${action}`),
-    Markup.button.callback('No', `cancel:${action}`),
-  ])
-}

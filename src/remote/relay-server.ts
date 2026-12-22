@@ -362,11 +362,6 @@ export function getAgentBaseDir(code: string): string | undefined {
   return agents.get(code)?.baseDir
 }
 
-/** Get the hostname reported by a connected agent. */
-export function getAgentHostname(code: string): string | undefined {
-  return agents.get(code)?.hostname
-}
-
 /** Get the public URL for remote agents (tunnel or manual override). */
 export { getPublicRelayUrl } from './tunnel.js'
 

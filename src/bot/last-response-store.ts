@@ -164,7 +164,3 @@ export function getLastResponse(projectPath: string): string {
   return lastResponses.get(projectPath) ?? ''
 }
 
-export function clearLastResponse(projectPath: string): void {
-  lastResponses.delete(projectPath)
-  persistStore()
-}

@@ -75,6 +75,3 @@ export function resetServiceState(): void {
   failures.clear()
 }
 
-export function getActiveServiceNames(): readonly string[] {
-  return [...activeServices.keys()]
-}

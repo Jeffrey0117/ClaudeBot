@@ -128,11 +128,6 @@ export function rateUsedTurns(remote: RemoteQuotaState): number {
   return sumTurnsInWindow(remote.rateUsage, RATE_WINDOW_MS)
 }
 
-/** Weekly usage for a remote (turns used in current 7-day window) */
-export function weeklyUsedTurns(remote: RemoteQuotaState): number {
-  return sumTurnsInWindow(remote.weeklyUsage, WEEKLY_WINDOW_MS)
-}
-
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
