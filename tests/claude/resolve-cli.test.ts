@@ -28,7 +28,10 @@ vi.mock('node:fs', async (original) => {
 
 const { resolveClaudeCli } = await import('../../src/claude/resolve-cli.js')
 
-const NPM_DIR = 'C:\\npm'
+// Built with this machine's own path rules: faking process.platform does not
+// change how node:path splits a path, so a literal C:\ path fails off Windows.
+const NPM_DIR = path.resolve('fake-npm-prefix')
+const CLAUDE_CMD = path.join(NPM_DIR, 'claude.cmd')
 const CC_DIR = path.join(NPM_DIR, 'node_modules', '@anthropic-ai', 'claude-code')
 const CLI_JS = path.join(CC_DIR, 'cli.js')
 const BIN_EXE = path.join(CC_DIR, 'bin', 'claude.exe')
@@ -40,7 +43,7 @@ function setPlatform(value: string): void {
 
 describe('resolveClaudeCli', () => {
   beforeEach(() => {
-    st.where = `${NPM_DIR}\\claude.cmd\r\n`
+    st.where = `${CLAUDE_CMD}\r\n`
     st.existing = new Set()
     st.whereCalls = []
     setPlatform('win32')
@@ -81,7 +84,7 @@ describe('resolveClaudeCli', () => {
   })
 
   it('takes the first match when claude.cmd is on PATH twice', () => {
-    st.where = `${NPM_DIR}\\claude.cmd\r\nD:\\other\\claude.cmd\r\n`
+    st.where = `${CLAUDE_CMD}\r\n${path.join(path.resolve('other-prefix'), 'claude.cmd')}\r\n`
     st.existing = new Set([BIN_EXE])
     expect(resolveClaudeCli()).toEqual({ cmd: BIN_EXE, prefix: [] })
   })

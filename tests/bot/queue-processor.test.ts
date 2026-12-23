@@ -250,6 +250,10 @@ function fakeTelegram(): never {
   } as never
 }
 
+/** The same line on every machine: no project folder, no OS path separator after it. */
+const portable = (line: string): string =>
+  line.split(projectDir).join('<project>').replace(/<project>[\\/]/g, '<project>/')
+
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 15))
 
 let projectDir = ''
@@ -309,7 +313,7 @@ async function turn(
   await drive(st.runOpts as AIRunOptions)
   await done
   await settle()
-  return st.events.map((e) => e.split(projectDir).join('<project>'))
+  return st.events.map(portable)
 }
 
 // --- Tests ---
@@ -657,7 +661,7 @@ describe('queue processor: while the runner is still working', () => {
     await vi.advanceTimersByTimeAsync(1)
     return { opts: st.runOpts as AIRunOptions, done }
   }
-  const seen = (): string[] => st.events.map((e) => e.split(projectDir).join('<project>'))
+  const seen = (): string[] => st.events.map(portable)
 
   it('keeps the status message current, at most once every five seconds', async () => {
     const { opts, done } = await start(item())

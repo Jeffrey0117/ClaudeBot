@@ -264,7 +264,7 @@ exports[`queue processor: a turn that ends with an error > still commits and fin
   "recordActivity prompt_complete promptLength=12",
   "output-hooks",
   "setLastResponse "ok"",
-  "tg.sendPhoto 42 {caption=<project>\\a.png}",
+  "tg.sendPhoto 42 {caption=<project>/a.png}",
   "tg.sendMessage 42 "\`[bot1]\` ok
 
 ✅ \`claude/sonnet\` ・ $0.0123 ・ N秒" {mode=Markdown}",
@@ -601,8 +601,8 @@ exports[`queue processor: who may reach the host > sends pictures named in the a
   "recordActivity prompt_complete promptLength=12",
   "output-hooks",
   "setLastResponse "see pictures"",
-  "tg.sendPhoto 42 {caption=<project>\\a.png}",
-  "tg.sendPhoto 42 {caption=<project>\\b.png}",
+  "tg.sendPhoto 42 {caption=<project>/a.png}",
+  "tg.sendPhoto 42 {caption=<project>/b.png}",
   "tg.sendMessage 42 "⚠️ 1 張圖片傳送失敗: b.png"",
   "tg.sendMessage 42 "\`[bot1]\` see pictures
 
