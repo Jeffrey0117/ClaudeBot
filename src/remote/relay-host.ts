@@ -7,10 +7,14 @@
  * to it from this computer (the MCP proxy, the bot's own tool calls, the
  * userscript bridge, generated pages opened here) works over loopback, so
  * loopback is the default until a setting says other machines will connect.
+ *
+ * Those local clients always connect to 127.0.0.1, so every choice here keeps
+ * 127.0.0.1 served: RELAY_HOST takes only 127.0.0.1 or 0.0.0.0 (env.ts refuses a
+ * LAN address, and `localhost`, which Node 22 resolves to ::1).
  */
 
 export interface RelayReach {
-  /** RELAY_HOST; empty when unset */
+  /** RELAY_HOST: '', '127.0.0.1' or '0.0.0.0' */
   readonly relayHost: string
   readonly remoteEnabled: boolean
   readonly remoteChatIds: readonly number[]
@@ -42,8 +46,27 @@ export function relayListeningLine(port: number, host: string | undefined): stri
   if (isLoopbackOnly(host)) {
     return (
       `[relay] Server listening on ${host}:${port} — this computer only. ` +
-      'Set REMOTE_ENABLED=true (or RELAY_HOST) to pair other machines.'
+      'Set REMOTE_ENABLED=true (or RELAY_HOST=0.0.0.0) to pair other machines.'
     )
   }
   return `[relay] Server listening on ${host}:${port}`
+}
+
+export interface PairingUrlInput {
+  /** tunnel or RELAY_PUBLIC_URL; empty when none */
+  readonly publicUrl: string
+  readonly port: number
+  readonly loopbackOnly: boolean
+  /** this computer's LAN address */
+  readonly lanIp: string
+}
+
+/**
+ * The address /pair shows. A relay bound to 127.0.0.1 refuses connections to the
+ * LAN address, even from this computer, so loopback mode shows 127.0.0.1.
+ */
+export function pairingRelayUrl(input: PairingUrlInput): { url: string; isPublic: boolean } {
+  if (input.publicUrl) return { url: input.publicUrl, isPublic: true }
+  const host = input.loopbackOnly ? LOOPBACK_HOST : input.lanIp
+  return { url: `ws://${host}:${input.port}`, isPublic: false }
 }

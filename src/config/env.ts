@@ -11,7 +11,7 @@ const envPath = envFileArg ? resolve(envFileArg) : undefined
 // bot's token → 409 conflict on Telegram polling.
 dotenv.config({ ...(envPath ? { path: envPath } : {}), override: true })
 
-const envSchema = z.object({
+export const envSchema = z.object({
   BOT_TOKEN: z.string().min(1, 'BOT_TOKEN is required'),
   LOGIN_PASSWORD: z.string().default(''),
   LOGIN_PASSWORD_HASH: z.string().default(''),
@@ -100,8 +100,9 @@ const envSchema = z.object({
   BIAODIAN_PATH: z.string().default(''),
   RELAY_PORT: z.coerce.number().int().positive().default(9877),
   /** Address the relay listens on. Empty: every interface once other machines are meant to
-   *  connect (REMOTE_ENABLED, REMOTE_CHAT_IDS, RELAY_TUNNEL or RELAY_PUBLIC_URL), else 127.0.0.1. */
-  RELAY_HOST: z.string().default(''),
+   *  connect (REMOTE_ENABLED, REMOTE_CHAT_IDS, RELAY_TUNNEL or RELAY_PUBLIC_URL), else 127.0.0.1.
+   *  Only values that keep 127.0.0.1 served: the bot's own clients connect there. */
+  RELAY_HOST: z.enum(['', '127.0.0.1', '0.0.0.0']).default(''),
   RELAY_PUBLIC_URL: z.string().default(''),
   RELAY_TUNNEL: z
     .enum(['true', 'false'])

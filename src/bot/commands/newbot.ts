@@ -1,7 +1,9 @@
 import { readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import bcrypt from 'bcrypt'
 import type { BotContext } from '../../types/context.js'
 import { env } from '../../config/env.js'
+import { planNewbotPassword } from './newbot-password.js'
 
 export async function newbotCommand(ctx: BotContext): Promise<void> {
   const chatId = ctx.chat?.id
@@ -24,7 +26,6 @@ export async function newbotCommand(ctx: BotContext): Promise<void> {
 
   const parts = args.split(/\s+/)
   const token = parts[0]
-  const password = parts[1] || env.LOGIN_PASSWORD || 'changeme'
 
   // Validate token format (roughly: digits:alphanumeric)
   if (!/^\d+:[A-Za-z0-9_-]+$/.test(token)) {
@@ -52,9 +53,14 @@ export async function newbotCommand(ctx: BotContext): Promise<void> {
   const filepath = path.join(root, filename)
 
   // Build env content from current bot's config as template
+  const password = planNewbotPassword(
+    parts[1],
+    { password: env.LOGIN_PASSWORD, passwordHash: env.LOGIN_PASSWORD_HASH },
+    (pw) => bcrypt.hashSync(pw, 10),
+  )
   const lines = [
     `BOT_TOKEN=${token}`,
-    `LOGIN_PASSWORD=${password}`,
+    ...password.envLines,
     `ALLOWED_CHAT_IDS=${env.ALLOWED_CHAT_IDS.join(',')}`,
     `PROJECTS_BASE_DIR=${env.PROJECTS_BASE_DIR.join(',')}`,
     `DEFAULT_MODEL=${env.DEFAULT_MODEL}`,
@@ -79,7 +85,7 @@ export async function newbotCommand(ctx: BotContext): Promise<void> {
         `✅ 新 bot 設定完成！\n\n` +
         `*檔案:* \`${filename}\`\n` +
         `*Bot:* ${botName}\n` +
-        `*密碼:* \`${password}\`\n\n` +
+        `*密碼:* ${password.shown}\n\n` +
         `用 /restart 重啟 launcher 讓新 bot 上線`,
         { parse_mode: 'Markdown' },
       )

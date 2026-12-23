@@ -155,7 +155,7 @@ Telegram → Bot (your PC) ← WebSocket relay ← Agent (remote machine)
                                                   9 ab_* browser tools
 ```
 
-1. Set `REMOTE_ENABLED=true`. The main bot serves the relay on `RELAY_PORT` (default 9877). On the same network that is enough; otherwise set `RELAY_TUNNEL=true` (a cloudflared or localtunnel tunnel) or `RELAY_PUBLIC_URL`. Until one of these (or `REMOTE_CHAT_IDS`) is set, the relay listens on 127.0.0.1 only, so a fresh install opens no port to the network; `RELAY_HOST` sets the address yourself.
+1. Set `REMOTE_ENABLED=true`. The main bot serves the relay on `RELAY_PORT` (default 9877). On the same network that is enough; otherwise set `RELAY_TUNNEL=true` (a cloudflared or localtunnel tunnel) or `RELAY_PUBLIC_URL`. Until one of these (or `REMOTE_CHAT_IDS`) is set, the relay listens on 127.0.0.1 only, so a fresh install opens no port to the network; `RELAY_HOST=0.0.0.0` or `RELAY_HOST=127.0.0.1` decides it yourself.
 2. Send `/pair`. The bot answers with the relay URL and a one-time code, valid for 5 minutes.
 3. On the other machine, enter them in the desktop client (Windows installer on [Releases](https://github.com/Jeffrey0117/ClaudeBot/releases), or build it with `npm run pack`), or run the agent directly:
 
@@ -411,7 +411,7 @@ Settings live in `.env` (see [.env.example](.env.example)); additional bots use 
 | `MAX_PARALLEL` | `3` | Concurrent projects / `/parallel` tasks (2–10) |
 | `REMOTE_ENABLED` | `false` | Remote pairing |
 | `RELAY_PORT` / `RELAY_TUNNEL` / `RELAY_PUBLIC_URL` | `9877` / `false` / empty | Relay for paired machines |
-| `RELAY_HOST` | empty | Relay address; empty = every interface once remote access is set up, else 127.0.0.1 |
+| `RELAY_HOST` | empty | Relay address: empty = every interface once remote access is set up, else 127.0.0.1; or `127.0.0.1` / `0.0.0.0` |
 | `REMOTE_CHAT_IDS` | empty | Chats limited to their paired machine |
 | `DASHBOARD` / `DASHBOARD_PORT` | `false` / `3100` | Web dashboard |
 | `JARVIS_TOKEN` / `JARVIS_PORT` | empty / `3106` | Jarvis voice page |

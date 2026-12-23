@@ -7,6 +7,7 @@ import {
   removePairing,
 } from '../../remote/pairing-store.js'
 import { getRelayPort, getPublicRelayUrl, isRelayLoopbackOnly } from '../../remote/relay-server.js'
+import { pairingRelayUrl } from '../../remote/relay-host.js'
 import { remoteToolCall } from '../../remote/relay-client.js'
 import { env } from '../../config/env.js'
 import { getActiveMachine, setActiveMachine } from '../state.js'
@@ -37,13 +38,12 @@ function networkNoteFor(isPublic: boolean, tunnelHint: boolean): string {
 }
 
 function getRelayUrl(): { url: string; isPublic: boolean } {
-  const publicUrl = getPublicRelayUrl()
-  if (publicUrl) {
-    return { url: publicUrl, isPublic: true }
-  }
-  const port = getRelayPort() || env.RELAY_PORT
-  const ip = getLocalIp()
-  return { url: `ws://${ip}:${port}`, isPublic: false }
+  return pairingRelayUrl({
+    publicUrl: getPublicRelayUrl(),
+    port: getRelayPort() || env.RELAY_PORT,
+    loopbackOnly: isRelayLoopbackOnly(),
+    lanIp: getLocalIp(),
+  })
 }
 
 /** Format machine list for display. */

@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { buildEnvLines, missingDirs, GEMINI_INSTALL_HINT, type SetupAnswers } from '../src/setup-steps.js'
+import { resolve } from 'node:path'
+import {
+  buildEnvLines,
+  missingDirs,
+  normalizeProjectsDirs,
+  parseChatIds,
+  GEMINI_INSTALL_HINT,
+  type SetupAnswers,
+} from '../src/setup-steps.js'
 
 const base: SetupAnswers = {
   botToken: '123:abc',
@@ -37,6 +45,33 @@ describe('missingDirs', () => {
     const exists = (p: string) => p === '/a'
     expect(missingDirs('/a, /b ,, /c', exists)).toEqual(['/b', '/c'])
     expect(missingDirs('/a', exists)).toEqual([])
+  })
+})
+
+describe('parseChatIds', () => {
+  it('cleans up a comma list', () => {
+    expect(parseChatIds('111')).toBe('111')
+    expect(parseChatIds(' 111 , 222 ')).toBe('111,222')
+  })
+
+  // Anything here would pass the wizard, then fail the env check at start: exit 1, crash loop.
+  it('refuses what the bot itself would refuse at start', () => {
+    for (const bad of ['', '123,', ',123', '0', '111 222', '-5', 'abc']) {
+      expect(parseChatIds(bad), JSON.stringify(bad)).toBeNull()
+    }
+  })
+})
+
+describe('normalizeProjectsDirs', () => {
+  // Without this, "~/code" became a folder literally named "~" inside the ClaudeBot folder.
+  it('expands ~ to the home folder', () => {
+    expect(normalizeProjectsDirs('~/code', '/home/me')).toBe(resolve('/home/me', 'code'))
+    expect(normalizeProjectsDirs('~\\code', '/home/me')).toBe(resolve('/home/me', 'code'))
+    expect(normalizeProjectsDirs('~', '/home/me')).toBe(resolve('/home/me'))
+  })
+
+  it('makes each folder of a list absolute and drops empty parts', () => {
+    expect(normalizeProjectsDirs('~/a, /srv/b ,', '/home/me')).toBe([resolve('/home/me', 'a'), resolve('/srv/b')].join(','))
   })
 })
 

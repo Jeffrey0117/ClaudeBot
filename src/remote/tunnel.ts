@@ -270,8 +270,9 @@ function startCloudflared(port: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const bin = findCloudflared()
     // --config NUL: override default ~/.cloudflared/config.yml which may have
-    // ingress rules (e.g. catch-all http_status:404) that interfere with quick tunnels
-    const proc = spawn(bin, ['tunnel', '--config', 'NUL', '--url', `http://localhost:${port}`], {
+    // ingress rules (e.g. catch-all http_status:404) that interfere with quick tunnels.
+    // 127.0.0.1, not localhost: the relay always serves 127.0.0.1 (relay-host.ts).
+    const proc = spawn(bin, ['tunnel', '--config', 'NUL', '--url', `http://127.0.0.1:${port}`], {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: false,
       windowsHide: true,
@@ -349,7 +350,7 @@ function startCloudflared(port: number): Promise<string> {
 
 async function startLocaltunnel(port: number): Promise<string> {
   const localtunnel = (await import('localtunnel')).default
-  const tunnel = await localtunnel({ port })
+  const tunnel = await localtunnel({ port, local_host: '127.0.0.1' })
   ltTunnel = tunnel
   activeBackend = 'localtunnel'
 

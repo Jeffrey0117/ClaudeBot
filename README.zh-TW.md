@@ -154,7 +154,7 @@ Telegram → Bot (你的電腦) ← WebSocket relay ← Agent (遠端電腦)
                                                   9 個 ab_* 瀏覽器工具
 ```
 
-1. 設定 `REMOTE_ENABLED=true`。主 bot 在 `RELAY_PORT`（預設 9877）提供 relay。同一個區網這樣就夠；跨網路請設 `RELAY_TUNNEL=true`（cloudflared 或 localtunnel 通道）或 `RELAY_PUBLIC_URL`。這幾個（或 `REMOTE_CHAT_IDS`）都沒設之前，relay 只聽 127.0.0.1，剛裝好的 bot 不會對網路開 port；要自己指定位址用 `RELAY_HOST`。
+1. 設定 `REMOTE_ENABLED=true`。主 bot 在 `RELAY_PORT`（預設 9877）提供 relay。同一個區網這樣就夠；跨網路請設 `RELAY_TUNNEL=true`（cloudflared 或 localtunnel 通道）或 `RELAY_PUBLIC_URL`。這幾個（或 `REMOTE_CHAT_IDS`）都沒設之前，relay 只聽 127.0.0.1，剛裝好的 bot 不會對網路開 port；要自己決定就設 `RELAY_HOST=0.0.0.0` 或 `RELAY_HOST=127.0.0.1`。
 2. 傳 `/pair`。bot 會回覆 relay 網址和一組一次性配對碼，5 分鐘內有效。
 3. 在另一台電腦上，把它們貼進桌面客戶端（Windows 安裝檔在 [Releases](https://github.com/Jeffrey0117/ClaudeBot/releases)，或用 `npm run pack` 自己打包），或直接跑 agent：
 
@@ -410,7 +410,7 @@ npm run dev      # 或在 Windows 雙擊 start.bat
 | `MAX_PARALLEL` | `3` | 同時進行的專案數／`/parallel` 任務數（2–10） |
 | `REMOTE_ENABLED` | `false` | 遠端配對 |
 | `RELAY_PORT`／`RELAY_TUNNEL`／`RELAY_PUBLIC_URL` | `9877`／`false`／空 | 配對電腦用的 relay |
-| `RELAY_HOST` | 空 | relay 聽的位址；空 = 設好遠端存取後聽所有網卡，否則只聽 127.0.0.1 |
+| `RELAY_HOST` | 空 | relay 聽的位址：空 = 設好遠端存取後聽所有網卡，否則只聽 127.0.0.1；也可填 `127.0.0.1` 或 `0.0.0.0` |
 | `REMOTE_CHAT_IDS` | 空 | 只能用配對電腦的聊天 |
 | `DASHBOARD`／`DASHBOARD_PORT` | `false`／`3100` | Web 儀表板 |
 | `JARVIS_TOKEN`／`JARVIS_PORT` | 空／`3106` | Jarvis 語音頁 |

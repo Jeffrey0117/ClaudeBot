@@ -10,10 +10,17 @@
 import { createInterface } from 'node:readline'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import bcrypt from 'bcrypt'
 import { checkBotToken, isBotTokenShaped } from './config/token-check.js'
-import { buildEnvLines, missingDirs, GEMINI_INSTALL_HINT } from './setup-steps.js'
+import {
+  buildEnvLines,
+  missingDirs,
+  normalizeProjectsDirs,
+  parseChatIds,
+  GEMINI_INSTALL_HINT,
+} from './setup-steps.js'
 
 const rl = createInterface({ input: process.stdin, output: process.stdout })
 
@@ -95,9 +102,9 @@ async function askChatIds(): Promise<string> {
   console.log('  (A wrong ID is easy to fix later: the bot answers an unknown chat with its ID.)')
   console.log('')
   for (;;) {
-    const chatIds = await ask('  Your ALLOWED_CHAT_IDS (comma-separated)')
-    if (/^[\d,\s]+$/.test(chatIds) && /\d/.test(chatIds)) return chatIds.replace(/\s/g, '')
-    console.log('  Should be numbers, e.g.: 123456789 or 123456789,987654321')
+    const chatIds = parseChatIds(await ask('  Your ALLOWED_CHAT_IDS (comma-separated)'))
+    if (chatIds) return chatIds
+    console.log('  Should be positive numbers separated by commas, e.g.: 123456789 or 123456789,987654321')
   }
 }
 
@@ -106,11 +113,10 @@ async function askProjectsDir(): Promise<string> {
   console.log('  Step 3: Projects Directory')
   console.log('  Where are your code projects located? (comma-separated for several)')
   console.log('')
-  const defaultDir = process.platform === 'win32'
-    ? 'C:\\Users\\' + (process.env.USERNAME || 'user') + '\\code'
-    : (process.env.HOME || '~') + '/code'
+  const defaultDir = path.join(homedir(), 'code')
   for (;;) {
-    const answer = await ask('  PROJECTS_BASE_DIR', defaultDir)
+    const answer = normalizeProjectsDirs(await ask('  PROJECTS_BASE_DIR', defaultDir), homedir())
+    if (!answer) continue
     const missing = missingDirs(answer, existsSync)
     if (missing.length === 0) return answer
     const create = await ask(`  Not found: ${missing.join(', ')}. Create ${missing.length > 1 ? 'them' : 'it'}? (Y/n)`)

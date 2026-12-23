@@ -6,7 +6,7 @@ import dotenv from 'dotenv'
 import { createRotatingLog, teeProcessOutput } from './utils/rotating-log.js'
 import { botIdFromEnvFile } from './config/bot-id.js'
 import { CONFIG_ERROR_EXIT_CODE } from './config/token-check.js'
-import { attemptSpawn, planSpawnRetry, SPAWN_RETRY_MS } from './launcher-spawn.js'
+import { attemptSpawn, createRetryTimers, planSpawnRetry, SPAWN_RETRY_MS } from './launcher-spawn.js'
 import { isSleepCandidate, readBotEnv, sleepIdleMsFromEnv, startSleeper, type Sleeper } from './launcher-sleep.js'
 
 // --- P2: Admin notification via raw Telegram Bot API ---
@@ -262,6 +262,8 @@ function labelOf(envFile: string): string {
 
 /** Failed starts in a row per env file; cleared by the next start that works. */
 const spawnFailures = new Map<string, number>()
+/** One pending retry per env file; a start that works (any path) cancels it. */
+const spawnRetries = createRetryTimers()
 
 /** spawn() threw: try again later instead of letting the throw end the launcher. */
 function retrySpawnLater(envFile: string, opts: SpawnOptions, error: string): void {
@@ -277,9 +279,10 @@ function retrySpawnLater(envFile: string, opts: SpawnOptions, error: string): vo
     notifyAdmin(`🚨 <b>[${label}]</b> 連續 ${failures} 次無法啟動，已停止重試，需人工處理。`)
     return
   }
-  setTimeout(() => {
-    if (!shuttingDown) spawnBot(envFile, opts)
-  }, plan.retryInMs)
+  spawnRetries.schedule(envFile, plan.retryInMs, () => {
+    // Started meanwhile by the .restart-all revive or a wake-up: a second copy would share its token.
+    if (!shuttingDown && !children.has(envFile)) spawnBot(envFile, opts)
+  })
 }
 
 function spawnBot(envFile: string, opts: SpawnOptions = {}): void {
@@ -297,6 +300,7 @@ function spawnBot(envFile: string, opts: SpawnOptions = {}): void {
     return
   }
   spawnFailures.delete(envFile)
+  spawnRetries.cancel(envFile)
   const child = attempt.child
 
   child.on('error', (err) => {

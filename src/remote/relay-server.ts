@@ -92,17 +92,31 @@ function noteFailure(caller: Caller): void {
   if (!caller.local) guesses.recordFailure(caller.ip)
 }
 
+/** 0 = not running in this process (bot2…bot5, or the listen failed) */
 let relayPort = 0
-/** Where the relay listens: undefined = every interface (see relay-host.ts) */
-let relayHost: string | undefined
 
 export function getRelayPort(): number {
   return relayPort
 }
 
-/** True when only this computer can reach the relay (nothing set up for other machines). */
+/** Where the relay listens, from the settings: undefined = every interface (see relay-host.ts). */
+function plannedRelayHost(): string | undefined {
+  return relayListenHost({
+    relayHost: env.RELAY_HOST,
+    remoteEnabled: env.REMOTE_ENABLED,
+    remoteChatIds: env.REMOTE_CHAT_IDS,
+    relayTunnel: env.RELAY_TUNNEL,
+    relayPublicUrl: env.RELAY_PUBLIC_URL,
+  })
+}
+
+/**
+ * True when only this computer can reach the relay (nothing set up for other machines).
+ * Worked out from the settings, not from a running relay: bot2…bot5 never run one,
+ * and their /pair must still say what the main bot's relay accepts.
+ */
 export function isRelayLoopbackOnly(): boolean {
-  return relayPort !== 0 && isLoopbackOnly(relayHost)
+  return isLoopbackOnly(plannedRelayHost())
 }
 
 function send(ws: WebSocket, msg: AgentRegistered | ProxyConnected | RelayError | ToolCallRequest | ToolCallResult | ToolCallError): void {
@@ -432,13 +446,7 @@ export function startRelayServer(port: number): Server {
     res.writeHead(200, { 'Content-Type': 'text/plain' })
     res.end('ClaudeBot Relay')
   })
-  relayHost = relayListenHost({
-    relayHost: env.RELAY_HOST,
-    remoteEnabled: env.REMOTE_ENABLED,
-    remoteChatIds: env.REMOTE_CHAT_IDS,
-    relayTunnel: env.RELAY_TUNNEL,
-    relayPublicUrl: env.RELAY_PUBLIC_URL,
-  })
+  const relayHost = plannedRelayHost()
   const onListening = (): void => console.log(relayListeningLine(port, relayHost))
   if (relayHost) httpServer.listen(port, relayHost, onListening)
   else httpServer.listen(port, onListening)
@@ -446,6 +454,21 @@ export function startRelayServer(port: number): Server {
   // Stated, not lowered: an agent returns several downloaded files as base64
   // in one message, so the ws default of 100 MiB stays.
   const wss = new WebSocketServer({ server: httpServer, maxPayload: 100 * 1024 * 1024 })
+
+  // ws re-emits the HTTP server's errors here. Without a listener Node throws them, so a
+  // port already taken (EADDRINUSE) used to end the main bot, and the launcher gave up
+  // on it after three tries. The bot keeps running without the relay instead.
+  wss.on('error', (err: NodeJS.ErrnoException) => {
+    if (httpServer.listening) {
+      console.error(`[relay] server error: ${err.message}`)
+      return
+    }
+    relayPort = 0
+    console.error(
+      `[relay] could not listen on ${relayHost ?? 'all interfaces'}:${port} (${err.code ?? err.message}). ` +
+      'Pairing, the desktop client and generated pages are off until the bot restarts with the port free.',
+    )
+  })
 
   // Ping all connected agents every 25s to keep WebSocket alive
   // (Cloudflare Tunnel, NAT routers, and proxies drop idle connections)

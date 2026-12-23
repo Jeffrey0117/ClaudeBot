@@ -3,6 +3,7 @@
  * apart from the prompts so they can be tested. Imports nothing from env.ts:
  * the wizard runs before any .env exists.
  */
+import { resolve } from 'node:path'
 
 export interface SetupAnswers {
   readonly botToken: string
@@ -60,6 +61,38 @@ export function buildEnvLines(answers: SetupAnswers): readonly string[] {
     `PLUGINS=${answers.plugins}`,
     '',
   ]
+}
+
+/**
+ * "111, 222" → "111,222". null when any part is not a positive whole number: such an
+ * answer passed the old check ("123,", "0", "111 222" read as 111222) and then failed
+ * the env check at start, exit 1, which the launcher retries into a crash loop.
+ */
+export function parseChatIds(input: string): string | null {
+  const parts = input.split(',').map((p) => p.trim())
+  if (parts.some((p) => !/^[1-9]\d*$/.test(p))) return null
+  return parts.join(',')
+}
+
+/** "~", "~/x" or "~\x" → under `home`; anything else unchanged. */
+function expandHome(dir: string, home: string): string {
+  if (dir === '~') return home
+  if (dir.startsWith('~/') || dir.startsWith('~\\')) return resolve(home, dir.slice(2))
+  return dir
+}
+
+/**
+ * The PROJECTS_BASE_DIR answer as absolute folders. Nothing expands "~" later, so
+ * "~/code" used to become a folder literally named "~" inside the ClaudeBot folder,
+ * and the bot found 0 projects.
+ */
+export function normalizeProjectsDirs(answer: string, home: string): string {
+  return answer
+    .split(',')
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map((d) => resolve(expandHome(d, home)))
+    .join(',')
 }
 
 /** The folders in a comma-separated PROJECTS_BASE_DIR answer that do not exist. */
