@@ -4,7 +4,7 @@
 
 | 檔案 | 畫面 | 怎麼來的 |
 |---|---|---|
-| `dashboard-dispatch-zh.png` | 儀表板「派發中心」：一台配對中的電腦、兩個 bot、專案、模型 | `npm run dashboard`（port 3191），`data/heartbeat/` 放兩個假 bot 的心跳 |
+| `dashboard-dispatch-zh.png` | 儀表板「派發中心」：一台配對中的電腦、兩個 bot、專案、模型 | `npm run dashboard`（port 3191），`data/heartbeat/` 放兩個假 bot 的心跳（12-24 重拍：新的範例模板，點了「系統狀態」） |
 | `dashboard-dispatch-en.png` | 同上，英文介面 | 右上 EN |
 | `jarvis-phone.png` | Jarvis 語音頁，手機寬 390 | `startJarvisServer(3192, <假 token>)` |
 

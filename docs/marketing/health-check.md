@@ -1,7 +1,7 @@
 # 行銷健檢：拿出去講之前會卡住的地方
 
 2026-12-23。三個方向分頭查（新手第一次安裝、對外門面、同類工具），再自己對過程式碼。
-這份只列問題和建議，**程式和 GitHub 設定都還沒改**。
+這份原本只列問題和建議；12-24 處理完，結果在最後一段「處理結果」。
 
 ## 會讓第一批人直接離開的（先修）
 
@@ -40,3 +40,34 @@
 - 測試：63 個檔、545 個測試全過。
 - 儀表板：README 說要先 build `src/dashboard/web`。正在跑的那份 bot 的資料夾裡沒有 `src/dashboard/web/dist`，所以 127.0.0.1:3100 開著但沒有網頁可看；在暫存副本 build 之後正常（截圖在 `shots/`）。
 - 儀表板「派發中心」預設的範例模板是「Chrome 開 YouTube」「開小畫家」，拿來展示有點隨便。
+
+## 處理結果（2026-12-24）
+
+程式在 `d15d414`，文件在 `15434f7`，授權和 SECURITY.md 在 `e5efd76`，都已推上 GitHub。測試 70 個檔、589 個全過（原本 63 / 545）。
+
+| # | 結果 | 怎麼做的、證據 |
+|---|---|---|
+| 1 | ✓ | 文件網站的安裝改成 `git clone`，`npx claudebot-app` 那段拿掉；線上頁面已用 `15434f7` 重建，搜不到 `claudebot-app`。 |
+| 2 | ✓ | 新設定 `VOICE`：預設 `auto` 只用已經裝好的 Sherpa_ASR，不會自己 clone 或下載；`true` 才安裝，`false` 關掉。沒裝時傳語音會回一句怎麼開（`src/asr/voice-plan.ts`）。 |
+| 3 | ✓ | 加了 MIT `LICENSE` 和 package.json 的 `license` 欄位；issue #1 已回覆並關閉。 |
+| 4 | 部分 | 儀表板兩張截圖用新模板重拍（`shots/`）。Telegram 錄影和 social preview 只有 Jeff 做得到，還沒做。 |
+| 5 | ✓ | 英文 README 的前置需求寫明 bot 介面是繁體中文、還沒有英文介面。 |
+| 6 | ✓ | 不在名單的私人對話會收到自己的 chat ID 和要加到哪裡（中英各一行）；群組只說只回私人對話（`src/bot/middleware/unauthorized-reply.ts`）。 |
+| 7 | ✓ | 啟動時先問 Telegram 認不認這個 token；不認就印一段白話說明、以代碼 78 結束，啟動器看到 78 不再重開；誤導的 `setMyCommands failed` 不會出現。設定精靈驗不過會重問（`src/config/token-check.ts`）。 |
+| 8 | ✓ | relay 預設只聽 127.0.0.1，設了遠端（`REMOTE_ENABLED` 等）才對外，`RELAY_HOST` 可以指定；`/pair` 會說明現在只有這台連得到（`src/remote/relay-host.ts`）。 |
+| 9 | ✓ | 精靈：有設密碼才寫 bcrypt 雜湊和 `AUTO_AUTH=false`；Gemini 提示改成 `npm install -g @google/gemini-cli`；資料夾不存在會問要不要建立（`src/setup-steps.ts`）。 |
+| 10 | ✓ 內容 | 數字改成 100+ 指令、21 插件、6 後端；功能說明補上常駐 session、Flaude、桌面客戶端、Jarvis。版面要不要砍成只剩首屏屬於門面，沒動，等 Jeff 決定。 |
+| 11 | ✓ | v0.5.3 的發佈說明補上檔名說明（0.3.1 是當時沒改版本號，11-09 已修正）；README 指向 Releases。 |
+| 12 | ✓ | GitHub 描述改成英文加一句中文，homepage 設成文件網站。 |
+| 13 | ✓ | README 寫明 store 列的 14 個是內建 21 個的子集合、最後更新 2026-03，已內建的插件 `/install` 只會啟用。沒有去同步 store。 |
+| 14 | ✓ | 三個 issue 都回覆並關閉；開了 GitHub 的私下回報漏洞功能，加了 `SECURITY.md`。 |
+
+跑起來看到的兩點：
+
+- 儀表板：新增 `npm run build:dashboard`；還沒建時 3100 會回一頁說明怎麼建。正在跑的那份已經建好，127.0.0.1:3100 有網頁了。
+- 派發中心的預設模板換成：系統狀態、沒提交的改動、開發工具版本、跑測試。
+
+順手修的：
+
+- **12-23 10:53 起五個 bot 全離線**：看門狗重開主 bot 時 `spawn` 丟 `UNKNOWN`，沒有人接，整個啟動器跟著結束。現在丟錯會每 15 秒重試並通知管理員（`src/launcher-spawn.ts`）。12-24 01:18 已重開啟動器，五個 bot 都回來了。
+- `build:dashboard` 第一版用 `npm --prefix` 安裝，npm 10 會把整個 repo 當成相依套件連進儀表板資料夾；改成進資料夾再裝，加了測試。
