@@ -107,7 +107,7 @@ Claude 可以在回覆裡寫指令（各佔一行），bot 會把它們從文字
 | 層級 | 指令 | 存在哪 | 用途 |
 |------|------|--------|------|
 | **書籤** | 回覆某則訊息並打 `/save` → 📌 | `data/clips.json`，依聊天（最多 20 則）；`/recall`、`/unsave` | 快速找回片段 |
-| **上下文釘選** | `/save` → 📎，或 `/context pin` | 依專案（最多 10 則），每次 prompt 都帶上 | 「我們用 Prisma 不用 Sequelize」 |
+| **上下文釘選** | `/save` → 📎，或 `/context pin` | 依專案（最多 10 則），每次送給 Claude 的 prompt 都帶上 | 「我們用 Prisma 不用 Sequelize」 |
 | **AI 記憶** | `/save` → 🧠 | 請 AI 用另外安裝的 `claude-mem` 工具存起來 | 長期筆記 |
 | **Vault** | `/vault` | 你發的文字訊息的索引（每則存 100 字預覽） | 搜尋、`/vault inject`、`/vault summary` |
 
@@ -118,7 +118,7 @@ Claude 可以在回覆裡寫指令（各佔一行），bot 會把它們從文字
 ### 智慧 UI
 
 - **選項偵測** — 帶「請選一個」提示的編號清單會變成按鈕
-- **是否偵測** — 回覆結尾的問句會附上確認按鈕
+- **是否偵測** — 回覆結尾的是非問句會附上確認按鈕
 - **平行任務偵測** — 在 git 專案裡發一串任務，會建議用 `/parallel`
 - **後續建議** — 回覆後最多 3 個下一步按鈕；預設關閉，設 `SUGGESTIONS_ENABLED=1` 才有
 
@@ -167,7 +167,7 @@ npm run remote -- <relay-url> <code> [base-dir]
 - `/rx`、`/rls`、`/rshot`、`/ropen`、`/ron`、`/rkill`、`/rclip`、`/rnotify`、`/rpull`、`/rpower` — 跑指令、列資料夾、截圖、開網址或程式等等
 - `/js` — 透過 DevTools Protocol 在遠端電腦的 Chrome 執行 JavaScript
 - **檔案推送** — 配對中把非圖片的檔案傳給 bot，會存到遠端的 `~/Downloads`（說明文字可指定其他路徑）
-- **遠端專屬使用者** — `REMOTE_CHAT_IDS` 裡的 chat ID 只能使用配對的電腦，碰不到這台主機
+- **遠端專屬使用者** — 列在 `REMOTE_CHAT_IDS`、但不在 `ALLOWED_CHAT_IDS` 裡的 chat ID 只能使用配對的電腦，碰不到這台主機
 - **額度** — `allot` 插件替每個配對的聊天設定速率限制與每週預算
 - agent 上有黑名單，拒絕破壞性的 shell 指令（`rm -rf`、`format`、殺掉所有 Node 程序…）
 
@@ -181,7 +181,7 @@ Telegram 語音 → OGG → ffmpeg 16kHz 單聲道 WAV → Sherpa-ONNX（本機�
 ```
 
 - 辨識在本機進行；多個 bot 時只有主 bot 載入模型，其他 bot 透過本機 port 向它要結果
-- 有序訊息緩衝讓語音和文字維持你發送的順序
+- 有序訊息緩衝會等語音轉錄完才放行後面的訊息，所以語音和文字通常照你發送的順序送到 AI
 - `/asr` — 只把下一則語音轉成文字、不送 AI；`/asr on` 維持這個模式 5 分鐘；`/asr off` 結束
 
 ### 有序訊息緩衝
@@ -277,8 +277,8 @@ bot 會把這個任務排到指定的專案；找不到專案時會告訴你。
 ### 即時草稿串流
 
 - **節流更新** — 最快每 300ms 編輯一次；變動很小時會多等一下，被 Telegram 限速時自動放慢
-- **`[CTX]` 不會出現** — 串流時就先拿掉
-- **後備** — 先用 Markdown 編輯，失敗改純文字編輯，再不行就刪掉草稿重新發送
+- **`[CTX]` 會被拿掉** — 串流時就先濾掉
+- **後備** — 先用 Markdown 編輯，失敗改純文字編輯，再不行就刪掉草稿、另發一則新訊息
 - **僅限私人對話** — 群組只收到最後的訊息
 
 ### 深度分析模式
@@ -300,11 +300,11 @@ bot 會把這個任務排到指定的專案；找不到專案時會告訴你。
 3. 寫 API 認證端點
 ```
 
-你按下確認後，每個任務各有一個 git worktree 和一個 Claude CLI 程序。最多 `MAX_PARALLEL` 個任務（預設 3，上限 10）。
+你按下確認後，每個任務在自己的 git worktree 裡同時進行。最多 `MAX_PARALLEL` 個任務（預設 3，上限 10）。
 
 - `/parallel status` — 進度
 - `/parallel cancel` — 放棄這批工作並移除 worktree
-- 任務完成後，它分支上的 commit 會併回 `master`
+- 任務完成後，它分支上的 commit 會併回 `master`；有衝突的分支會留著讓你處理
 
 ### 其他入口
 
@@ -337,7 +337,7 @@ bot 會把這個任務排到指定的專案；找不到專案時會告訴你。
 - **危險的 `@cmd` 要你確認** — AI 不能沒經你點按就重啟、部署或控制遠端電腦
 - **憑證檔不外流** — `@file`／`@upload` 拒絕 `.env*`、金鑰、session 與配對資料，以及專案外的任何檔案
 - **遠端指令黑名單** — 配對電腦上的 agent 拒絕破壞性指令
-- **跨 bot 檔案鎖** — `.claudebot.lock` 避免兩個 bot 同時在同一個專案資料夾工作
+- **跨 bot 檔案鎖** — `.claudebot.lock` 避免兩個 bot 同時在同一個本機專案資料夾工作
 
 注意：預設（`SKIP_PERMISSIONS`）Claude CLI 不會跳出權限詢問，所以 AI 可以改動你的使用者帳號改得到的任何檔案。`PROJECTS_BASE_DIR` 請只指向你願意讓它改的資料夾。
 

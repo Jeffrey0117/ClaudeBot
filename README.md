@@ -107,7 +107,7 @@ Commands that change things — `/restart`, `/deploy`, `/land`, `/sync`, `/insta
 | Layer | Command | Where it lives | Use Case |
 |-------|---------|----------------|----------|
 | **Bookmarks** | reply to a message with `/save` → 📌 | `data/clips.json`, per chat (20 max); `/recall`, `/unsave` | Quick recall of snippets |
-| **Context Pins** | `/save` → 📎, or `/context pin` | Per project (10 max), added to every prompt | "We use Prisma, not Sequelize" |
+| **Context Pins** | `/save` → 📎, or `/context pin` | Per project (10 max), added to every prompt sent to Claude | "We use Prisma, not Sequelize" |
 | **AI Memory** | `/save` → 🧠 | Asks the AI to store it with the separate `claude-mem` tool | Long-term notes |
 | **Vault** | `/vault` | Index of the text messages you send (100-character preview each) | Search, `/vault inject`, `/vault summary` |
 
@@ -118,7 +118,7 @@ Commands that change things — `/restart`, `/deploy`, `/land`, `/sync`, `/insta
 ### Smart UI
 
 - **Choice detection** — a numbered list with a "pick one" prompt becomes inline buttons
-- **Yes/No detection** — a closing question gets confirmation buttons
+- **Yes/No detection** — a closing yes/no question gets confirmation buttons
 - **Parallel task detection** — a list of tasks in a git project gets a `/parallel` suggestion
 - **Follow-up suggestions** — up to 3 next-step buttons after a reply; off unless `SUGGESTIONS_ENABLED=1`
 
@@ -168,7 +168,7 @@ npm run remote -- <relay-url> <code> [base-dir]
 - `/rx`, `/rls`, `/rshot`, `/ropen`, `/ron`, `/rkill`, `/rclip`, `/rnotify`, `/rpull`, `/rpower` — run a command, list a folder, take a screenshot, open a URL or app, and so on
 - `/js` — run JavaScript in the remote machine's Chrome over the DevTools Protocol
 - **File push** — send a non-image file to the bot while paired and it lands in the remote's `~/Downloads` (the caption sets another path)
-- **Remote-only users** — chat IDs in `REMOTE_CHAT_IDS` may only use a paired machine, never this host
+- **Remote-only users** — chat IDs listed in `REMOTE_CHAT_IDS` and not in `ALLOWED_CHAT_IDS` may only use a paired machine, never this host
 - **Quota** — the `allot` plugin gives each paired chat a rate limit and a weekly budget
 - A blacklist on the agent refuses destructive shell commands (`rm -rf`, `format`, killing every Node process, …)
 
@@ -182,7 +182,7 @@ Telegram voice → OGG → ffmpeg 16kHz mono WAV → Sherpa-ONNX (local, Python)
 ```
 
 - Recognition runs locally; with several bots, only the main bot loads the model and the others ask it over a loopback port
-- The ordered message buffer keeps voice and text in the order you sent them
+- The ordered message buffer holds later messages until a voice note is transcribed, so voice and text normally reach the AI in the order you sent them
 - `/asr` — transcribe the next voice message only, without sending it to the AI; `/asr on` keeps that mode for 5 minutes; `/asr off` ends it
 
 ### Ordered Message Buffer
@@ -278,8 +278,8 @@ Also `monitor.check` / `monitor.remove`, `gateway.call` / `gateway.pipelines` / 
 ### Live Draft Streaming
 
 - **Throttled edits** — at most one edit every 300ms; small changes wait longer, and the bot backs off when Telegram rate-limits
-- **`[CTX]` blocks never show** — they are stripped while streaming
-- **Fallback** — Markdown edit, then plain-text edit, then the draft is deleted and the text sent fresh
+- **`[CTX]` blocks are stripped** while streaming
+- **Fallback** — Markdown edit, then plain-text edit, then the draft is deleted and the text sent as a new message
 - **Private chats only** — groups get the final message
 
 ### Deep Analysis Mode
@@ -301,11 +301,11 @@ Also `monitor.check` / `monitor.remove`, `gateway.call` / `gateway.pipelines` / 
 3. Write API auth endpoints
 ```
 
-Each task gets its own git worktree and Claude CLI process, after you confirm with a button. At most `MAX_PARALLEL` tasks (default 3, up to 10).
+After you confirm with a button, each task runs in its own git worktree, side by side. At most `MAX_PARALLEL` tasks (default 3, up to 10).
 
 - `/parallel status` — progress
 - `/parallel cancel` — drop the job and its worktrees
-- When a task finishes, its branch's commits are merged back into `master`
+- When a task finishes, its branch's commits are merged back into `master`; a branch that conflicts is kept for you to resolve
 
 ### Other faces
 
@@ -338,7 +338,7 @@ Each task gets its own git worktree and Claude CLI process, after you confirm wi
 - **Confirm before dangerous `@cmd`** — the AI cannot restart, deploy or control a remote machine without your tap
 - **Credential files stay put** — `@file` / `@upload` refuse `.env*`, keys, session and pairing stores, and anything outside the project
 - **Remote command blacklist** — the agent on a paired machine refuses destructive commands
-- **Cross-bot file lock** — `.claudebot.lock` keeps two bots from working in the same project folder at once
+- **Cross-bot file lock** — `.claudebot.lock` keeps two bots from working in the same local project folder at once
 
 Note: by default (`SKIP_PERMISSIONS`) the Claude CLI runs without its permission prompts, so the AI can change any file your user account can. Point `PROJECTS_BASE_DIR` only at folders you are willing to let it edit.
 
