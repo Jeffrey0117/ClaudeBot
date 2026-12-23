@@ -73,6 +73,10 @@ const envSchema = z.object({
   ANTHROPIC_ADMIN_KEY: z.string().default(''),
   GITHUB_TOKEN: z.string().default(''),
   SHERPA_SERVER_PATH: z.string().default(''),
+  /** Voice messages. auto: use Sherpa_ASR if it is already installed (SHERPA_SERVER_PATH or a
+   *  Sherpa_ASR folder next to ClaudeBot), never download anything. true: also clone it there
+   *  when missing (its speech model downloads on first start). false: voice off. */
+  VOICE: z.enum(['auto', 'true', 'false']).default('auto'),
   MCP_BROWSER: z
     .enum(['true', 'false'])
     .default('false')
@@ -95,6 +99,9 @@ const envSchema = z.object({
     .transform((val) => val === 'true'),
   BIAODIAN_PATH: z.string().default(''),
   RELAY_PORT: z.coerce.number().int().positive().default(9877),
+  /** Address the relay listens on. Empty: every interface once other machines are meant to
+   *  connect (REMOTE_ENABLED, REMOTE_CHAT_IDS, RELAY_TUNNEL or RELAY_PUBLIC_URL), else 127.0.0.1. */
+  RELAY_HOST: z.string().default(''),
   RELAY_PUBLIC_URL: z.string().default(''),
   RELAY_TUNNEL: z
     .enum(['true', 'false'])

@@ -5,6 +5,24 @@ import { scanProjects } from './config/projects.js'
 import { startDashboardServer } from './dashboard/server.js'
 import { startRelayServer } from './remote/relay-server.js'
 import { syncWorktreeOnStartup } from './git/worktree-sync.js'
+import {
+  checkBotToken,
+  isTelegramUnauthorized,
+  tokenRejectedMessage,
+  CONFIG_ERROR_EXIT_CODE,
+} from './config/token-check.js'
+
+/** The env file this bot was started with (the launcher passes `--env .env.bot2`). */
+function envFileName(): string {
+  const i = process.argv.indexOf('--env')
+  return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : '.env'
+}
+
+/** One plain sentence instead of a stack trace; the launcher does not restart on this code. */
+function exitForRejectedToken(): never {
+  console.error(tokenRejectedMessage(envFileName()))
+  process.exit(CONFIG_ERROR_EXIT_CODE)
+}
 
 // P0: Catch unhandled errors — heartbeat keeps writing so watchdog can decide
 process.on('unhandledRejection', (reason) => {
@@ -53,6 +71,11 @@ function sleep(ms: number): Promise<void> {
 
 async function main(): Promise<void> {
   console.log('Starting ClaudeBot...')
+
+  // Before anything starts: a token Telegram refuses gets one plain sentence.
+  // An unanswered check (offline) lets the start go on as before.
+  const tokenCheck = await checkBotToken(env.BOT_TOKEN, { apiBase: env.TELEGRAM_API_BASE })
+  if (tokenCheck.kind === 'rejected') exitForRejectedToken()
 
   // Auto-sync worktree branch with master on startup
   syncWorktreeOnStartup()
@@ -169,6 +192,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
+  // The start-up check could not reach Telegram, but polling then got a 401
+  if (isTelegramUnauthorized(error)) exitForRejectedToken()
   console.error('Fatal error:', error)
   process.exit(1)
 })

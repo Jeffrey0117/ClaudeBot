@@ -54,7 +54,8 @@ const pendingRequests = new Map<number, {
 
 function connectToRelay(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://localhost:${RELAY_PORT}`)
+    // 127.0.0.1, not localhost: the relay may listen on IPv4 loopback only (relay-host.ts)
+    const socket = new WebSocket(`ws://127.0.0.1:${RELAY_PORT}`)
     const timer = setTimeout(() => {
       socket.close()
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS}ms)`))

@@ -24,10 +24,10 @@ interface DispatchTemplate {
 }
 
 const DEFAULT_TEMPLATES: DispatchTemplate[] = [
-  { id: 'd1', name: '🌐 Chrome 開 YouTube', task: '用 chrome 開 https://youtube.com' },
-  { id: 'd2', name: '🛠️ 套用設定環境', task: '在這台 clone 並套用我的 myclaudeset 設定環境' },
-  { id: 'd3', name: '📊 系統狀態', task: '這台硬碟、記憶體還剩多少？' },
-  { id: 'd4', name: '🎨 開小畫家', task: '開小畫家' },
+  { id: 'd1', name: '📊 系統狀態', task: '這台硬碟、記憶體還剩多少？' },
+  { id: 'd2', name: '📝 沒提交的改動', task: '列出這台電腦上有改動還沒 commit 的專案，每個一行說改了什麼' },
+  { id: 'd3', name: '🧰 開發工具版本', task: '這台裝了哪些版本的 node、npm、git、python？缺的列出來' },
+  { id: 'd4', name: '🧪 跑測試', task: '在目前的專案跑測試，只回報失敗的項目和原因' },
 ]
 
 function loadTemplates(): DispatchTemplate[] {

@@ -4,13 +4,16 @@
  * Run with: npm run setup
  *
  * Guides the user through creating a .env file with all required values.
- * Uses only Node.js built-ins — no extra dependencies.
+ * The deciding parts live in setup-steps.ts (tested); this file only asks.
  */
 
 import { createInterface } from 'node:readline'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import path from 'node:path'
+import bcrypt from 'bcrypt'
+import { checkBotToken, isBotTokenShaped } from './config/token-check.js'
+import { buildEnvLines, missingDirs, GEMINI_INSTALL_HINT } from './setup-steps.js'
 
 const rl = createInterface({ input: process.stdin, output: process.stdout })
 
@@ -33,33 +36,11 @@ function checkCli(name: string): boolean {
   }
 }
 
-async function main(): Promise<void> {
-  const envPath = path.join(process.cwd(), '.env')
-
-  console.log('')
-  console.log('╔══════════════════════════════════════╗')
-  console.log('║       ClaudeBot Setup Wizard         ║')
-  console.log('╚══════════════════════════════════════╝')
-  console.log('')
-
-  // Warn if .env already exists
-  if (existsSync(envPath)) {
-    const overwrite = await ask('  .env already exists. Overwrite? (y/N)', 'N')
-    if (overwrite.toLowerCase() !== 'y') {
-      console.log('Cancelled.')
-      rl.close()
-      return
-    }
-    console.log('')
-  }
-
-  // Step 0: Check CLI tools
+/** Step 0. Returns false when the user stops because the Claude CLI is missing. */
+async function checkCliTools(): Promise<boolean> {
   console.log('  Step 0: Checking CLI tools...')
   console.log('')
-
   const hasClaude = checkCli('claude')
-  const hasGemini = checkCli('gemini')
-
   if (hasClaude) {
     console.log('  [v] Claude CLI found')
   } else {
@@ -67,140 +48,111 @@ async function main(): Promise<void> {
     console.log('      Install: npm install -g @anthropic-ai/claude-code')
     console.log('      Then run: claude     (to login)')
   }
-
-  if (hasGemini) {
+  if (checkCli('gemini')) {
     console.log('  [v] Gemini CLI found')
   } else {
     console.log('  [ ] Gemini CLI not found (optional)')
-    console.log('      Install: npm install -g @anthropic-ai/claude-code  (or Gemini CLI)')
+    console.log(`      Install: ${GEMINI_INSTALL_HINT}`)
   }
+  if (hasClaude) return true
 
-  if (!hasClaude) {
-    console.log('')
-    console.log('  Claude CLI is required. Install it first, then re-run setup.')
-    console.log('  You can continue anyway if you plan to install it later.')
-    console.log('')
-    const proceed = await ask('  Continue without Claude CLI? (y/N)', 'N')
-    if (proceed.toLowerCase() !== 'y') {
-      rl.close()
-      return
-    }
-  }
   console.log('')
+  console.log('  Claude CLI is required. Install it first, then re-run setup.')
+  console.log('  You can continue anyway if you plan to install it later.')
+  console.log('')
+  const proceed = await ask('  Continue without Claude CLI? (y/N)', 'N')
+  return proceed.toLowerCase() === 'y'
+}
 
-  // Step 1: Bot Token
+/** Step 1. Asks again until Telegram accepts the token (or cannot be reached). */
+async function askBotToken(): Promise<string> {
   console.log('  Step 1: Telegram Bot Token')
   console.log('  Open Telegram, search @BotFather, send /newbot, copy the token')
   console.log('')
-  let botToken = ''
-  while (!botToken) {
-    botToken = await ask('  Paste your BOT_TOKEN')
-    if (!/^\d+:[A-Za-z0-9_-]+$/.test(botToken)) {
+  for (;;) {
+    const token = await ask('  Paste your BOT_TOKEN')
+    if (!isBotTokenShaped(token)) {
       console.log('  Invalid format. Should look like: 123456789:ABCdefGHIjklMNO')
-      botToken = ''
+      continue
     }
-  }
-
-  // Verify token
-  console.log('  Verifying token...')
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${botToken}/getMe`, {
-      signal: AbortSignal.timeout(5_000),
-    })
-    const data = await res.json() as { ok: boolean; result?: { username?: string } }
-    if (data.ok && data.result?.username) {
-      console.log(`  Bot found: @${data.result.username}`)
-    } else {
-      console.log('  Token verification failed, continuing anyway')
+    console.log('  Verifying token...')
+    const check = await checkBotToken(token)
+    if (check.kind === 'rejected') {
+      console.log('  Telegram does not accept this token. Copy it again from @BotFather and paste it.')
+      continue
     }
-  } catch {
-    console.log('  Could not verify (network issue), continuing anyway')
+    console.log(check.kind === 'ok'
+      ? `  Bot found: @${check.username}`
+      : '  Could not reach Telegram to check it (network); continuing with this token.')
+    return token
   }
-  console.log('')
+}
 
-  // Step 2: Chat ID
+/** Step 2. */
+async function askChatIds(): Promise<string> {
   console.log('  Step 2: Your Telegram Chat ID')
   console.log('  Open Telegram, search @userinfobot, send any message, copy "Id"')
+  console.log('  (A wrong ID is easy to fix later: the bot answers an unknown chat with its ID.)')
   console.log('')
-  let chatIds = ''
-  while (!chatIds) {
-    chatIds = await ask('  Your ALLOWED_CHAT_IDS (comma-separated)')
-    if (!/^[\d,\s]+$/.test(chatIds)) {
-      console.log('  Should be numbers, e.g.: 123456789 or 123456789,987654321')
-      chatIds = ''
-    }
+  for (;;) {
+    const chatIds = await ask('  Your ALLOWED_CHAT_IDS (comma-separated)')
+    if (/^[\d,\s]+$/.test(chatIds) && /\d/.test(chatIds)) return chatIds.replace(/\s/g, '')
+    console.log('  Should be numbers, e.g.: 123456789 or 123456789,987654321')
   }
-  chatIds = chatIds.replace(/\s/g, '')
-  console.log('')
+}
 
-  // Step 3: Projects directory
+/** Step 3. A folder that does not exist is created on request, or asked for again. */
+async function askProjectsDir(): Promise<string> {
   console.log('  Step 3: Projects Directory')
-  console.log('  Where are your code projects located?')
+  console.log('  Where are your code projects located? (comma-separated for several)')
   console.log('')
   const defaultDir = process.platform === 'win32'
     ? 'C:\\Users\\' + (process.env.USERNAME || 'user') + '\\code'
     : (process.env.HOME || '~') + '/code'
-  const projectsDir = await ask('  PROJECTS_BASE_DIR', defaultDir)
-  console.log('')
+  for (;;) {
+    const answer = await ask('  PROJECTS_BASE_DIR', defaultDir)
+    const missing = missingDirs(answer, existsSync)
+    if (missing.length === 0) return answer
+    const create = await ask(`  Not found: ${missing.join(', ')}. Create ${missing.length > 1 ? 'them' : 'it'}? (Y/n)`)
+    if (create.toLowerCase() === 'n') continue
+    try {
+      for (const dir of missing) mkdirSync(dir, { recursive: true })
+      return answer
+    } catch (err) {
+      console.log(`  Could not create it: ${err instanceof Error ? err.message : err}`)
+    }
+  }
+}
 
-  // Step 4: Password
-  console.log('  Step 4: Login Password')
-  console.log('  Used when AUTO_AUTH is disabled. Set one for security.')
+/** Step 4. Empty = no password; a password is stored as a bcrypt hash. */
+async function askPasswordHash(): Promise<string> {
+  console.log('  Step 4: Login Password (optional)')
+  console.log('  Whitelisted chats can use the bot right away. A password adds /login on top.')
   console.log('')
-  const password = await ask('  LOGIN_PASSWORD', 'changeme')
-  console.log('')
+  const password = await ask('  LOGIN_PASSWORD (Enter to skip; shown as you type)')
+  return password ? bcrypt.hashSync(password, 10) : ''
+}
 
-  // Step 5: Model
+/** Step 5. */
+async function askModel(): Promise<string> {
   console.log('  Step 5: Default AI Model')
   console.log('  haiku = fast & cheap | sonnet = balanced | opus = powerful')
   console.log('')
-  let model = await ask('  DEFAULT_MODEL (haiku/sonnet/opus)', 'sonnet')
-  if (!['haiku', 'sonnet', 'opus'].includes(model)) {
-    console.log(`  Unknown model "${model}", defaulting to sonnet`)
-    model = 'sonnet'
-  }
-  console.log('')
+  const model = await ask('  DEFAULT_MODEL (haiku/sonnet/opus)', 'sonnet')
+  if (['haiku', 'sonnet', 'opus'].includes(model)) return model
+  console.log(`  Unknown model "${model}", defaulting to sonnet`)
+  return 'sonnet'
+}
 
-  // Step 6: Plugins
+/** Step 6. */
+async function askPlugins(): Promise<string> {
   console.log('  Step 6: Plugins')
-  console.log('  Available: screenshot, dice, reminder, sysinfo, browse, cost')
+  console.log('  Available: screenshot, dice, reminder, sysinfo, browse, cost (21 in src/plugins)')
   console.log('')
-  const plugins = await ask('  PLUGINS (comma-separated)', 'screenshot,dice,reminder,sysinfo,browse,cost')
-  console.log('')
+  return ask('  PLUGINS (comma-separated)', 'screenshot,dice,reminder,sysinfo,browse,cost')
+}
 
-  // Build .env content
-  const lines = [
-    '# ClaudeBot Configuration (generated by setup wizard)',
-    '',
-    '# Telegram Bot Token',
-    `BOT_TOKEN=${botToken}`,
-    '',
-    '# Login password',
-    `LOGIN_PASSWORD=${password}`,
-    '',
-    '# Allowed Telegram chat IDs',
-    `ALLOWED_CHAT_IDS=${chatIds}`,
-    '',
-    '# Projects directory',
-    `PROJECTS_BASE_DIR=${projectsDir}`,
-    '',
-    '# Default model',
-    `DEFAULT_MODEL=${model}`,
-    '',
-    '# Auto-authenticate whitelisted chats',
-    'AUTO_AUTH=true',
-    '',
-    '# Rate limit',
-    'RATE_LIMIT_MAX=10',
-    'RATE_LIMIT_WINDOW_MS=60000',
-    '',
-    '# Plugins',
-    `PLUGINS=${plugins}`,
-    '',
-  ]
-
-  writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8')
-
+function printNextSteps(): void {
   console.log('---')
   console.log('')
   console.log('  .env created!')
@@ -211,11 +163,55 @@ async function main(): Promise<void> {
   console.log('    Send /start        Begin!')
   console.log('')
   console.log('  Add more bots later with /newbot <token> from Telegram')
+  console.log('  Voice messages: add VOICE=true to .env to install the local recogniser (needs Python)')
   console.log('')
   console.log('  Tip: Windows users can auto-install Node.js, ffmpeg, and')
   console.log('  dependencies in one step with: npx zerosetup')
   console.log('')
+}
 
+async function main(): Promise<void> {
+  const envPath = path.join(process.cwd(), '.env')
+
+  console.log('')
+  console.log('╔══════════════════════════════════════╗')
+  console.log('║       ClaudeBot Setup Wizard         ║')
+  console.log('╚══════════════════════════════════════╝')
+  console.log('')
+
+  if (existsSync(envPath)) {
+    const overwrite = await ask('  .env already exists. Overwrite? (y/N)', 'N')
+    if (overwrite.toLowerCase() !== 'y') {
+      console.log('Cancelled.')
+      rl.close()
+      return
+    }
+    console.log('')
+  }
+
+  if (!(await checkCliTools())) {
+    rl.close()
+    return
+  }
+  console.log('')
+
+  const botToken = await askBotToken()
+  console.log('')
+  const chatIds = await askChatIds()
+  console.log('')
+  const projectsDir = await askProjectsDir()
+  console.log('')
+  const passwordHash = await askPasswordHash()
+  console.log('')
+  const model = await askModel()
+  console.log('')
+  const plugins = await askPlugins()
+  console.log('')
+
+  const lines = buildEnvLines({ botToken, chatIds, projectsDir, passwordHash, model, plugins })
+  writeFileSync(envPath, lines.join('\n') + '\n', 'utf-8')
+
+  printNextSteps()
   rl.close()
 }
 

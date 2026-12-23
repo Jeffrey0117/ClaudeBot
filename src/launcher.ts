@@ -5,6 +5,8 @@ import path from 'node:path'
 import dotenv from 'dotenv'
 import { createRotatingLog, teeProcessOutput } from './utils/rotating-log.js'
 import { botIdFromEnvFile } from './config/bot-id.js'
+import { CONFIG_ERROR_EXIT_CODE } from './config/token-check.js'
+import { attemptSpawn, planSpawnRetry, SPAWN_RETRY_MS } from './launcher-spawn.js'
 import { isSleepCandidate, readBotEnv, sleepIdleMsFromEnv, startSleeper, type Sleeper } from './launcher-sleep.js'
 
 // --- P2: Admin notification via raw Telegram Bot API ---
@@ -258,16 +260,44 @@ function labelOf(envFile: string): string {
   return envFile === '.env' ? 'main' : envFile.replace('.env.', '')
 }
 
+/** Failed starts in a row per env file; cleared by the next start that works. */
+const spawnFailures = new Map<string, number>()
+
+/** spawn() threw: try again later instead of letting the throw end the launcher. */
+function retrySpawnLater(envFile: string, opts: SpawnOptions, error: string): void {
+  const label = labelOf(envFile)
+  const failures = (spawnFailures.get(envFile) ?? 0) + 1
+  spawnFailures.set(envFile, failures)
+  const plan = planSpawnRetry(failures)
+  console.error(`[${label}] 無法啟動（第 ${failures} 次）: ${error}`)
+  if (plan.notify === 'first') {
+    notifyAdmin(`⚠️ <b>[${label}]</b> 無法啟動: ${error}，每 ${SPAWN_RETRY_MS / 1000} 秒重試`)
+  }
+  if (plan.retryInMs === null) {
+    notifyAdmin(`🚨 <b>[${label}]</b> 連續 ${failures} 次無法啟動，已停止重試，需人工處理。`)
+    return
+  }
+  setTimeout(() => {
+    if (!shuttingDown) spawnBot(envFile, opts)
+  }, plan.retryInMs)
+}
+
 function spawnBot(envFile: string, opts: SpawnOptions = {}): void {
   const label = labelOf(envFile)
 
-  const child = spawn(process.execPath, ['--import', 'tsx', indexPath, '--env', envFile], {
+  const attempt = attemptSpawn(() => spawn(process.execPath, ['--import', 'tsx', indexPath, '--env', envFile], {
     cwd: root,
     env: opts.woken ? { ...process.env, CLAUDEBOT_KEEP_PENDING: '1' } : process.env,
     shell: false,
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
-  })
+  }))
+  if (!attempt.ok) {
+    retrySpawnLater(envFile, opts, attempt.error)
+    return
+  }
+  spawnFailures.delete(envFile)
+  const child = attempt.child
 
   child.on('error', (err) => {
     console.error(`[${label}] 啟動錯誤:`, err.message)
@@ -321,6 +351,13 @@ function spawnBot(envFile: string, opts: SpawnOptions = {}): void {
       setTimeout(() => {
         if (!shuttingDown) spawnBot(envFile)
       }, RESPAWN_DELAY_MS)
+      return
+    }
+
+    // 設定錯了（bot 已經印出要改什麼，例如 BOT_TOKEN 不被接受）— 重啟只會再錯一次
+    if (code === CONFIG_ERROR_EXIT_CODE) {
+      console.error(`[${label}] 設定有誤（見上面），不重啟。改好 ${envFile} 後重新啟動。`)
+      notifyAdmin(`🛑 <b>[${label}]</b> 設定有誤（${envFile}），已停止，不會自動重啟。`)
       return
     }
 

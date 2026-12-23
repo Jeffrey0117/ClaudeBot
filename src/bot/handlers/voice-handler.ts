@@ -19,6 +19,7 @@ import { promisify } from 'node:util'
 import type { BotContext } from '../../types/context.js'
 import { getUserState } from '../state.js'
 import { transcribeAudio, isSherpaAvailable, PYTHON_EXE } from '../../asr/sherpa-client.js'
+import { voiceUnavailableMessage } from '../../asr/voice-plan.js'
 import ffmpegPath from 'ffmpeg-static'
 import { env } from '../../config/env.js'
 import { getAsrMode, consumeAsrMode } from '../asr-store.js'
@@ -267,7 +268,7 @@ export async function transcribeLocalAudio(inputPath: string): Promise<VoiceResu
 
 export async function voiceHandler(ctx: BotContext): Promise<void> {
   if (!isSherpaAvailable()) {
-    await ctx.reply('🎙️ 語音辨識未啟用。\n需要安裝 Sherpa ASR：github.com/Jeffrey0117/Sherpa_ASR')
+    await ctx.reply(voiceUnavailableMessage(env.VOICE))
     return
   }
 

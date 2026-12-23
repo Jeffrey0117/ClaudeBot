@@ -21,7 +21,10 @@ vi.mock('../../src/utils/json-file-store.js', () => ({
   }),
 }))
 vi.mock('../../src/config/env.js', () => ({
-  env: { RELAY_PUBLIC_URL: '', RELAY_TUNNEL: false, USERSCRIPT_TOKEN: '', BAT_REMOTE_URL: '', BAT_REMOTE_TOKEN: '', BAT_REMOTE_FINGERPRINT: '' },
+  env: {
+    RELAY_PUBLIC_URL: '', RELAY_TUNNEL: false, RELAY_HOST: '', REMOTE_ENABLED: false, REMOTE_CHAT_IDS: [],
+    USERSCRIPT_TOKEN: '', BAT_REMOTE_URL: '', BAT_REMOTE_TOKEN: '', BAT_REMOTE_FINGERPRINT: '',
+  },
 }))
 vi.mock('../../src/remote/pairing-store.js', () => ({
   findByCode: (code: string) => {
@@ -88,6 +91,13 @@ function hello(msg: unknown, from?: string): Promise<{ type?: string; error?: st
     ws.on('error', () => done({ type: 'socket-error' }))
   })
 }
+
+describe('listening address', () => {
+  it('with nothing set up for other machines, listens on loopback only', () => {
+    // The env above is a fresh install's: no REMOTE_ENABLED, tunnel, public URL or RELAY_HOST
+    expect((server?.address() as AddressInfo).address).toBe('127.0.0.1')
+  })
+})
 
 describe('license check', () => {
   it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])('does not accept %s as a license', async (key) => {

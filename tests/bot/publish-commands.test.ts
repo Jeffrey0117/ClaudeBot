@@ -41,6 +41,22 @@ describe('publishBotCommands', () => {
       ]),
     ).resolves.toBeUndefined()
   })
+
+  it('says nothing about a stale menu when the token itself is refused', async () => {
+    const refused = Object.assign(new Error('401: Unauthorized'), {
+      response: { ok: false, error_code: 401, description: 'Unauthorized' },
+    })
+    const setMyCommands = vi.fn().mockRejectedValue(refused)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await publishBotCommands({ setMyCommands } as unknown as FakeTelegram, [
+        { command: 'projects', description: 'a' },
+      ])
+      expect(logged).not.toHaveBeenCalled()
+    } finally {
+      logged.mockRestore()
+    }
+  })
 })
 
 /**

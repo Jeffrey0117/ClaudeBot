@@ -34,7 +34,8 @@ src/
 - **AI Directives**: `@cmd` `@file` `@confirm` `@notify` `@pipe` `@run` — see `src/bot/CLAUDE.md`
 - **4-Layer Memory**: Bookmarks, Context Pins, AI Memory, Vault — see `src/bot/CLAUDE.md`
 - **Multi-bot + Worktree**: `WORKTREE_BRANCH=bot1` → git worktree isolation per bot instance
-- **Voice**: OGG → ffmpeg → Sherpa ASR → biaodian → optional Gemini refinement
+- **Voice**: OGG → ffmpeg → Sherpa ASR → biaodian → optional Gemini refinement. `VOICE=auto` (default) uses an installed Sherpa_ASR and never downloads; `true` clones it next to the repo; `false` off (`src/asr/voice-plan.ts`)
+- **First-run guards**: a token Telegram refuses exits with code 78 before anything starts (launcher does not respawn on 78, `src/config/token-check.ts`); the relay listens on 127.0.0.1 until remote access is configured (`src/remote/relay-host.ts`)
 - **Jarvis (`src/jarvis/`)**: Fullscreen red-dot web page — browser STT (`webkitSpeechRecognition`) → enqueued as ADMIN_CHAT_ID message (shared Telegram session, voice-persona hint) → response via response-broker (`jarvis-` commandId) → browser TTS. Needs `JARVIS_TOKEN`; port `JARVIS_PORT` (3106)
 - **Stream**: `stream-json` parsed line-by-line. New `assistant` event resets accumulated (prevents thinking leak)
 - **Draft streaming**: Real-time message edits via `draft-sender.ts` (300ms throttle, strips [CTX] blocks)

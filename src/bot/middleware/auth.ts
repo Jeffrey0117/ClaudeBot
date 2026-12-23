@@ -2,6 +2,7 @@ import type { BotContext } from '../../types/context.js'
 import { autoAuth, isAuthenticated, isChatAllowed, isRemoteOnly } from '../../auth/auth-service.js'
 import { env } from '../../config/env.js'
 import { commandOf, isCommandAllowedFor, isRemoteCallbackAllowed } from '../../auth/host-access.js'
+import { unauthorizedReply } from './unauthorized-reply.js'
 
 const PUBLIC_COMMANDS = new Set(['/start', '/login', '/help'])
 
@@ -11,7 +12,7 @@ export function authMiddleware() {
     if (!chatId) return
 
     if (!isChatAllowed(chatId)) {
-      await ctx.reply('\u{26D4} \u{672A}\u{6388}\u{6B0A}\u{7684}\u{804A}\u{5929}\u{3002}')
+      await ctx.reply(unauthorizedReply(chatId, ctx.chat?.type))
       return
     }
 

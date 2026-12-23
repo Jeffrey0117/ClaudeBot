@@ -75,7 +75,8 @@ import { voiceHandler } from './handlers/voice-handler.js'
 import { setAllotRejectNotify } from './ordered-message-buffer.js'
 import { isHostRestricted, normalizeCommandText } from '../auth/host-access.js'
 import { setEnqueueRefusedNotify } from '../claude/queue.js'
-import { warmupSherpa, isSherpaAvailable } from '../asr/sherpa-client.js'
+import { warmupSherpa, isSherpaAvailable, currentVoicePlan } from '../asr/sherpa-client.js'
+import { voiceOffNotice } from '../asr/voice-plan.js'
 import { scanProjects } from '../config/projects.js'
 import { setupQueueProcessor } from './queue-processor.js'
 import { setBotInstance } from './bio-updater.js'
@@ -449,6 +450,9 @@ export async function createBot(): Promise<Telegraf<BotContext>> {
   // Pre-spawn Sherpa ASR process (avoid cold start on first voice)
   if (isSherpaAvailable()) {
     warmupSherpa()
+  } else {
+    const notice = voiceOffNotice(currentVoicePlan())
+    if (notice) console.error(notice)
   }
 
   // Hotword injection removed. It was a no-op AND destructive:

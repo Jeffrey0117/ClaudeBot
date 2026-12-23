@@ -9,6 +9,7 @@ Telegram → Bot (A-side) → relay-server.ts → WebSocket → agent.ts (N-side
 
 ## Components
 - `relay-server.ts` — WebSocket relay, handles pairing handshake + `callAgentTool()` for bot-initiated tool calls
+- `relay-host.ts` — where the relay listens: 127.0.0.1 until `REMOTE_ENABLED`, `REMOTE_CHAT_IDS`, `RELAY_TUNNEL` or `RELAY_PUBLIC_URL` is set (then every interface); `RELAY_HOST` overrides. Local clients connect to 127.0.0.1, never `localhost`
 - `agent.ts` — runs on remote machine, connects back to relay
 - `protocol.ts` — message types and serialization
 - `tool-handlers.ts` — 11 tools: read, write, list, search, grep, execute, sysinfo, overview, fetch, push, list_projects

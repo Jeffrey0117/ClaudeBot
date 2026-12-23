@@ -3,19 +3,21 @@
  * Lazily spawns the Python server on first use,
  * communicates via stdin/stdout JSON lines.
  *
- * Auto-resolves server path:
- *   1. SHERPA_SERVER_PATH env var (explicit override)
- *   2. ../Sherpa_ASR/sherpa_server.py (sibling repo)
- *   3. Attempts to clone Jeffrey0117/Sherpa_ASR
+ * Server path (rule in voice-plan.ts):
+ *   1. VOICE=false → voice is off
+ *   2. SHERPA_SERVER_PATH env var (explicit override)
+ *   3. ../Sherpa_ASR/sherpa_server.py (sibling repo)
+ *   4. VOICE=true only: clone Jeffrey0117/Sherpa_ASR next to ClaudeBot
  */
 
-import { spawn, execSync, execFileSync, type ChildProcess } from 'node:child_process'
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { createInterface, type Interface } from 'node:readline'
 import { join } from 'node:path'
 import { env } from '../config/env.js'
 import { isSecondaryBot, requestSharedAsr, type AsrResult } from './shared-asr.js'
 import { createIdleTimer } from '../utils/idle-timer.js'
+import { planSherpa, SHERPA_REPO_URL, type SherpaPlan } from './voice-plan.js'
 
 const TIMEOUT_MS = 60_000
 
@@ -147,31 +149,50 @@ const commandQueue: Array<{
   readonly reject: (reason: Error) => void
 }> = []
 
-/** Resolve sherpa_server.py location, auto-clone if needed. */
-function resolveServerPath(): string {
-  // 1. Explicit env override
-  if (env.SHERPA_SERVER_PATH) return env.SHERPA_SERVER_PATH
+const SIBLING_DIR = join(process.cwd(), '..', 'Sherpa_ASR')
+const SIBLING_SERVER = join(SIBLING_DIR, 'sherpa_server.py')
 
-  // 2. Sibling repo (../Sherpa_ASR/)
-  const siblingPath = join(process.cwd(), '..', 'Sherpa_ASR', 'sherpa_server.py')
-  if (existsSync(siblingPath)) return siblingPath
+/** What VOICE, SHERPA_SERVER_PATH and the disk say about the recogniser right now. */
+export function currentVoicePlan(): SherpaPlan {
+  return planSherpa({
+    voice: env.VOICE,
+    explicitPath: env.SHERPA_SERVER_PATH,
+    siblingPath: SIBLING_SERVER,
+    exists: existsSync,
+  })
+}
 
-  // 3. Auto-clone
-  const cloneDir = join(process.cwd(), '..', 'Sherpa_ASR')
+/** One clone per process: a clone that failed is not retried on every voice message. */
+let installAttempted = false
+
+/** VOICE=true and nothing installed: clone Sherpa_ASR next to ClaudeBot. */
+function installSherpa(): string | null {
+  if (installAttempted) return null
+  installAttempted = true
+  console.error(`[voice] VOICE=true and Sherpa_ASR is missing — cloning it into ${SIBLING_DIR}`)
   try {
-    execSync(
-      'git clone https://github.com/Jeffrey0117/Sherpa_ASR.git',
-      { cwd: join(process.cwd(), '..'), stdio: 'pipe', windowsHide: true },
-    )
-    const clonedPath = join(cloneDir, 'sherpa_server.py')
-    if (existsSync(clonedPath)) return clonedPath
-  } catch {
-    // clone failed — no git or no network
+    execFileSync('git', ['clone', SHERPA_REPO_URL], {
+      cwd: join(process.cwd(), '..'),
+      stdio: 'pipe',
+      windowsHide: true,
+    })
+  } catch (err) {
+    console.error('[voice] clone failed (git and network needed):', err instanceof Error ? err.message : err)
+    return null
   }
+  return existsSync(SIBLING_SERVER) ? SIBLING_SERVER : null
+}
 
+/** Resolve sherpa_server.py; clones Sherpa_ASR only when VOICE=true. */
+function resolveServerPath(): string {
+  const plan = currentVoicePlan()
+  if (plan.kind === 'use') return plan.serverPath
+  const installed = plan.kind === 'install' ? installSherpa() : null
+  if (installed) return installed
   throw new Error(
-    'Sherpa ASR not found. Clone it next to ClaudeBot:\n' +
-    '  git clone https://github.com/Jeffrey0117/Sherpa_ASR.git',
+    plan.kind === 'off'
+      ? 'Voice is off (VOICE=false).'
+      : `Sherpa ASR not found. Set VOICE=true to install it, or clone it next to ClaudeBot:\n  git clone ${SHERPA_REPO_URL}`,
   )
 }
 
@@ -350,7 +371,7 @@ export async function transcribeAudio(wavPath: string): Promise<AsrResult> {
   return transcribeLocal(wavPath)
 }
 
-/** Check if Sherpa ASR is available (env var set or sibling repo exists). */
+/** Is voice usable? (installed and not VOICE=false; with VOICE=true this may clone it once) */
 export function isSherpaAvailable(): boolean {
   try {
     resolveServerPath()

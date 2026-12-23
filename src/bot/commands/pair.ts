@@ -6,7 +6,7 @@ import {
   getPairings,
   removePairing,
 } from '../../remote/pairing-store.js'
-import { getRelayPort, getPublicRelayUrl } from '../../remote/relay-server.js'
+import { getRelayPort, getPublicRelayUrl, isRelayLoopbackOnly } from '../../remote/relay-server.js'
 import { remoteToolCall } from '../../remote/relay-client.js'
 import { env } from '../../config/env.js'
 import { getActiveMachine, setActiveMachine } from '../state.js'
@@ -23,6 +23,17 @@ function getLocalIp(): string {
     }
   }
   return 'localhost'
+}
+
+/** The line under the relay URL: who can reach it. */
+function networkNoteFor(isPublic: boolean, tunnelHint: boolean): string {
+  if (isPublic) return '🌐 公開 URL — 跨網路可用'
+  if (isRelayLoopbackOnly()) {
+    return '⚠️ relay 現在只開給這台電腦，別台連不進來。要配對別台：.env 設 `REMOTE_ENABLED=true`，再重啟 bot。'
+  }
+  return tunnelHint
+    ? '🏠 區網 URL — 需同個 WiFi（設 `RELAY_TUNNEL=true` 開啟跨網路）'
+    : '🏠 區網 URL — 需同個 WiFi'
 }
 
 function getRelayUrl(): { url: string; isPublic: boolean } {
@@ -73,9 +84,7 @@ export async function pairCommand(ctx: BotContext): Promise<void> {
   const code = createPairingCode(chatId, threadId)
   const { url: wsUrl, isPublic } = getRelayUrl()
 
-  const networkNote = isPublic
-    ? '🌐 公開 URL — 跨網路可用'
-    : '🏠 區網 URL — 需同個 WiFi（設 `RELAY_TUNNEL=true` 開啟跨網路）'
+  const networkNote = networkNoteFor(isPublic, true)
 
   // Show existing machines if any
   const existing = getPairings(chatId, threadId).filter((s) => s.connected)
@@ -145,9 +154,7 @@ async function pairChatCommand(ctx: BotContext, chatId: number, threadId: number
 
   const electronCmd = `git pull\nnpm run build\nset CLAUDEBOT_URL=${wsUrl}&& set CLAUDEBOT_CODE=${code}&& node run-electron.cjs dist/remote/electron/main.cjs --chat`
 
-  const networkNote = isPublic
-    ? '🌐 公開 URL — 跨網路可用'
-    : '🏠 區網 URL — 需同個 WiFi'
+  const networkNote = networkNoteFor(isPublic, false)
 
   await ctx.reply(
     `💬 *桌面聊天客戶端*\n\n` +
@@ -177,9 +184,7 @@ async function pairBatCommand(ctx: BotContext, chatId: number, threadId: number 
   const code = createPairingCode(chatId, threadId, 'bat')
   const { url: wsUrl, isPublic } = getRelayUrl()
 
-  const networkNote = isPublic
-    ? '🌐 公開 URL — 跨網路可用'
-    : '🏠 區網 URL — 需同個 WiFi（設 `RELAY_TUNNEL=true` 開啟跨網路）'
+  const networkNote = networkNoteFor(isPublic, true)
 
   await ctx.reply(
     `🤖 *BAT 遠端配對*\n\n` +

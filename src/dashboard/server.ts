@@ -16,10 +16,19 @@ import { scanGitActivity } from '../plugins/stats/git-scanner.js'
 import { handlePluginRoute } from './plugin-routes.js'
 import { handleCloudPipeEvent, type PushToChat } from './cloudpipe-webhook.js'
 import { checkReadAccess, checkWsAccess, isLoopbackOrigin, resolveStaticPath, type CallerInfo } from './access.js'
+import { dashboardNotBuiltPage } from './not-built-page.js'
 
 const HEARTBEAT_DIR = join(process.cwd(), 'data', 'heartbeat')
 const COMMANDS_FILE = join(process.cwd(), 'data', 'commands.json')
 const WEB_DIST = join(process.cwd(), 'src', 'dashboard', 'web', 'dist')
+
+async function isWebBuilt(): Promise<boolean> {
+  try {
+    return (await stat(join(WEB_DIST, 'index.html'))).isFile()
+  } catch {
+    return false
+  }
+}
 // 30s (was 10s): tolerate brief heartbeat gaps (bot restart, busy turn, GC) so
 // the dashboard doesn't flap a machine to "offline" when its agent/relay link
 // is actually still up. Genuine offline still surfaces within 30s.
@@ -518,6 +527,14 @@ async function handleApi(req: IncomingMessage, res: ServerResponse): Promise<voi
 }
 
 async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  // Page not built yet: say how, instead of a bare 404 (checked per request,
+  // so a build made while the bot runs is picked up on the next reload).
+  if (!(await isWebBuilt())) {
+    res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
+    res.end(dashboardNotBuiltPage())
+    return true
+  }
+
   // Never let the URL leave the web folder (`/../../.env`, encoded dots, backslashes).
   const resolved = resolveStaticPath(WEB_DIST, req.url === '/' || !req.url ? '/index.html' : req.url)
   if (!resolved) return false

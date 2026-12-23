@@ -10,6 +10,7 @@
 
 import { createServer, type Server } from 'node:http'
 import { callerAddress, createGuessLimiter, firstMessageSchema } from './relay-guard.js'
+import { relayListenHost, relayListeningLine, isLoopbackOnly } from './relay-host.js'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   findByCode,
@@ -92,9 +93,16 @@ function noteFailure(caller: Caller): void {
 }
 
 let relayPort = 0
+/** Where the relay listens: undefined = every interface (see relay-host.ts) */
+let relayHost: string | undefined
 
 export function getRelayPort(): number {
   return relayPort
+}
+
+/** True when only this computer can reach the relay (nothing set up for other machines). */
+export function isRelayLoopbackOnly(): boolean {
+  return relayPort !== 0 && isLoopbackOnly(relayHost)
 }
 
 function send(ws: WebSocket, msg: AgentRegistered | ProxyConnected | RelayError | ToolCallRequest | ToolCallResult | ToolCallError): void {
@@ -424,9 +432,16 @@ export function startRelayServer(port: number): Server {
     res.writeHead(200, { 'Content-Type': 'text/plain' })
     res.end('ClaudeBot Relay')
   })
-  httpServer.listen(port, () => {
-    console.log(`[relay] Server listening on port ${port}`)
+  relayHost = relayListenHost({
+    relayHost: env.RELAY_HOST,
+    remoteEnabled: env.REMOTE_ENABLED,
+    remoteChatIds: env.REMOTE_CHAT_IDS,
+    relayTunnel: env.RELAY_TUNNEL,
+    relayPublicUrl: env.RELAY_PUBLIC_URL,
   })
+  const onListening = (): void => console.log(relayListeningLine(port, relayHost))
+  if (relayHost) httpServer.listen(port, relayHost, onListening)
+  else httpServer.listen(port, onListening)
 
   // Stated, not lowered: an agent returns several downloaded files as base64
   // in one message, so the ws default of 100 MiB stays.

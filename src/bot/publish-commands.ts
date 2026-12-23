@@ -1,4 +1,5 @@
 import type { Telegram } from 'telegraf'
+import { isTelegramUnauthorized } from '../config/token-check.js'
 
 export interface BotCommandSpec {
   readonly command: string
@@ -47,6 +48,9 @@ export async function publishBotCommands(
   try {
     await telegram.setMyCommands(valid.map((c) => ({ ...c })))
   } catch (err) {
+    // A refused token is reported once, in plain words, by the start-up check;
+    // "the menu is now stale" above it only pointed the wrong way.
+    if (isTelegramUnauthorized(err)) return
     console.error(
       '[bot] setMyCommands failed — the autocomplete menu is now stale:',
       err instanceof Error ? err.message : err,

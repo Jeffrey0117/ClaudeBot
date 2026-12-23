@@ -3,6 +3,7 @@
   "version": "0.5.4",
   "description": "Telegram Bot to remotely control Claude Code CLI",
   "author": "Jeffrey0117",
+  "license": "MIT",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -17,6 +18,7 @@
     "build": "tsc && npx esbuild src/remote/electron/main.ts --bundle --platform=node --format=cjs --outfile=dist/remote/electron/main.cjs --external:electron --external:../tool-handlers.js && node -e \"const fs=require('fs');fs.copyFileSync('src/remote/electron/launch-electron.cjs','dist/remote/electron/launch-electron.cjs');fs.copyFileSync('src/remote/electron/preload.cjs','dist/remote/electron/preload.cjs');fs.cpSync('src/remote/electron/renderer','dist/remote/electron/renderer',{recursive:true})\"",
     "start": "node dist/index.js",
     "dashboard": "tsx src/dashboard/start.ts",
+    "build:dashboard": "cd src/dashboard/web && npm install && npm run build",
     "setup": "tsx src/setup.ts",
     "test": "vitest run",
     "test:watch": "vitest",
