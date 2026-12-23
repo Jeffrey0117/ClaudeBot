@@ -93,6 +93,18 @@ describe('dashboard WebSocket', () => {
   })
 })
 
+describe('dashboard opened to the LAN with a token', () => {
+  const policy = { token: 'right-token', bindHost: '0.0.0.0' }
+  it('lets its own page connect, and nobody else', () => {
+    const own = { origin: 'http://192.168.1.5:3100', host: '192.168.1.5:3100', token: 'right-token' }
+    expect(checkWsAccess(own, policy).ok).toBe(true)
+    expect(checkWsAccess({ ...own, origin: 'https://evil.example' }, policy).ok).toBe(false)
+    expect(checkWsAccess({ ...own, token: '' }, policy).ok).toBe(false)
+    // Same-origin is not enough without a token configured.
+    expect(checkWsAccess({ ...own, token: '' }, { token: '', bindHost: '0.0.0.0' }).ok).toBe(false)
+  })
+})
+
 describe('dashboard API', () => {
   it('refuses a GET whose Host is not this machine', async () => {
     const res = await rawGet('/api/status', 'attacker.example')

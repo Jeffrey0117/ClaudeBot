@@ -24,7 +24,7 @@ import type { BotContext } from '../types/context.js'
 import { addPin, removePin, updatePin } from '../bot/context-pin-store.js'
 import { addLearnedRule } from '../bot/learned-rules-store.js'
 import { isHostRestricted } from '../auth/host-access.js'
-import { isSensitiveFile } from './file-guard.js'
+import { isSensitiveFile, realPathOrSelf, isReallyInsideDir } from './file-guard.js'
 
 // --- Types ---
 
@@ -241,7 +241,13 @@ async function executeFile(
   }
 
   // Credentials stay on the machine even when they sit inside the project.
-  if (isSensitiveFile(filePath)) {
+  // Links are followed: `notes.txt` pointing at `.env`, or at a file outside the project.
+  if (projectPath && !isReallyInsideDir(projectPath, filePath)) {
+    console.error(`[directive] @file blocked link out of the project: ${d.path}`)
+    telegram.sendMessage(chatId, `⚠️ 拒絕存取專案目錄外的檔案: \`${d.path}\``, { parse_mode: 'Markdown' }).catch(() => {})
+    return
+  }
+  if (isSensitiveFile(filePath) || isSensitiveFile(realPathOrSelf(filePath))) {
     console.error(`[directive] @file blocked credentials file: ${d.path}`)
     telegram.sendMessage(chatId, '⚠️ 這個檔案含有金鑰或登入資料，不能送出').catch(() => {})
     return

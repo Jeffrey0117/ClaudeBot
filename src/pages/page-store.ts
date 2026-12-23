@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { isSensitiveFile } from '../utils/file-guard.js'
 
 export interface PageRecord {
   readonly id: string
@@ -105,6 +106,8 @@ export function isAllowedPageSource(filePath: string, roots: readonly string[]):
   try {
     const real = realpathSync(resolve(filePath))
     if (!statSync(real).isFile()) return false
+    // `report.html` may be a link to a credentials file; the page is public.
+    if (isSensitiveFile(real)) return false
     return roots.some((root) => {
       const rel = relative(realpathSync(resolve(root)), real)
       return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)

@@ -67,9 +67,25 @@ function generateVirtualChatId(clientId: string, data: VirtualChatData): number 
 }
 
 /** Get or create a virtual chatId for a clientId. */
-export function getOrCreateVirtualChat(clientId: string, pairingCode: string): number {
+/**
+ * The client id is chosen by the client and proves nothing. A chat belongs to
+ * the credential that opened it: the same id presented with a pairing code
+ * must not land in a chat opened with a licence (it would inherit that
+ * licence — an admin one lifts every host restriction), nor the reverse, nor
+ * one licence in another's chat. Such a caller gets a chat of its own.
+ */
+function entryKeyFor(data: VirtualChatData, rawClientId: string, licenseKey: string | null): string {
+  const existing = Object.hasOwn(data, rawClientId) ? data[rawClientId] : undefined
+  if (!existing) return rawClientId
+  const sameCredentialKind = licenseKey === null ? !existing.licenseKey : existing.licenseKey === licenseKey
+  if (sameCredentialKind) return rawClientId
+  return licenseKey === null ? `pair:${rawClientId}` : `lic:${licenseKey}:${rawClientId}`
+}
+
+export function getOrCreateVirtualChat(rawClientId: string, pairingCode: string): number {
   ensureLoaded()
   const data = store.load()
+  const clientId = entryKeyFor(data, rawClientId, null)
   const existing = Object.hasOwn(data, clientId) ? data[clientId] : undefined
 
   if (existing) {
@@ -119,9 +135,10 @@ export function isCodeUsedByVirtualChat(code: string): boolean {
 }
 
 /** Get or create a virtual chatId for a license-based client. */
-export function getOrCreateVirtualChatWithLicense(clientId: string, licenseKey: string): number {
+export function getOrCreateVirtualChatWithLicense(rawClientId: string, licenseKey: string): number {
   ensureLoaded()
   const data = store.load()
+  const clientId = entryKeyFor(data, rawClientId, licenseKey)
   const existing = Object.hasOwn(data, clientId) ? data[clientId] : undefined
 
   if (existing) {

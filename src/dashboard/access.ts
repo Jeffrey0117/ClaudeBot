@@ -35,6 +35,16 @@ export function isLoopbackHostHeader(host: string | undefined): boolean {
   }
 }
 
+/** True when the page's Origin is the very host the request was sent to. */
+export function isSameOrigin(origin: string | undefined, host: string | undefined): boolean {
+  if (!origin || !host) return false
+  try {
+    return new URL(origin).host.toLowerCase() === host.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 /** True when the server is bound to loopback only. */
 export function isLoopbackBind(bindHost: string): boolean {
   return LOOPBACK_NAMES.has(bindHost)
@@ -78,7 +88,10 @@ export function checkReadAccess(caller: CallerInfo, policy: AccessPolicy): Acces
 
 /** The WebSocket carries pairing codes and AI output: a foreign Origin is refused too. */
 export function checkWsAccess(caller: CallerInfo, policy: AccessPolicy): AccessVerdict {
-  if (!isLoopbackOrigin(caller.origin)) {
+  // Opened to the LAN on purpose (DASHBOARD_HOST) with a token: the dashboard
+  // page served from that address is same-origin and may connect.
+  const lanSameOrigin = !isLoopbackBind(policy.bindHost) && policy.token !== '' && isSameOrigin(caller.origin, caller.host)
+  if (!isLoopbackOrigin(caller.origin) && !lanSameOrigin) {
     return { ok: false, status: 403, reason: 'Forbidden: cross-origin WebSocket rejected' }
   }
   return checkReadAccess(caller, policy)

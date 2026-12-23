@@ -103,10 +103,20 @@ function send(ws: WebSocket, msg: AgentRegistered | ProxyConnected | RelayError 
   }
 }
 
+/**
+ * A pairing session that stands for a machine. A `bat` code is a one-time
+ * credential token for something else: registering with it would mark it
+ * connected, and a connected code never expires.
+ */
+function machineSession(code: string): ReturnType<typeof findByCode> {
+  const session = findByCode(code)
+  return session && session.purpose !== 'bat' ? session : null
+}
+
 function handleAgentRegister(ws: WebSocket, code: string, caller: Caller, baseDir?: string, agentHostname?: string): boolean {
   if (refuseIfBlocked(ws, caller)) return false
   const ip = caller.ip
-  const session = findByCode(code)
+  const session = machineSession(code)
 
   // Allow registration if code is in pairing-store, used by an Electron virtual chat,
   // or is a valid license key (Electron agents authenticate with license key as code).
@@ -542,7 +552,7 @@ export function startRelayServer(port: number): Server {
     function handleElectronChatRegister(chatWs: WebSocket, code: string, clientId: string): boolean {
       if (refuseIfBlocked(chatWs, caller)) return false
       const chatIp = caller.ip
-      const session = findByCode(code)
+      const session = machineSession(code)
       // Allow reconnection if code exists in pairing-store OR is a known Electron code
       // (pairing-store codes get recycled on /pair re-run, but virtual-chat-store retains them)
       if (!session && !isCodeUsedByVirtualChat(code)) {

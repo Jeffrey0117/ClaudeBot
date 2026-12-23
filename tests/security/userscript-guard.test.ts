@@ -19,11 +19,12 @@ async function runXhr(url: string): Promise<{ calls: Call[]; logs: string[] }> {
     return { status: 200, statusText: 'OK', url: String(u), text: async () => 'body', arrayBuffer: async () => new ArrayBuffer(0) }
   })
   const mod = await import('../../src/bot/vision/userscript-runner.js') as never as {
-    serviceXhr: (client: unknown, req: object, cookie: string, logs: string[]) => Promise<void>
+    serviceXhr: (client: unknown, req: object, cookie: string, logs: string[], lookup?: unknown) => Promise<void>
   }
   const logs: string[] = []
   const client = { send: async () => ({}) }
-  await mod.serviceXhr(client, { id: 1, url, method: 'GET', headers: {} }, 'sessionid=SECRET; csrftoken=abc', logs)
+  // Names resolve to a public address here, so the tests need no network.
+  await mod.serviceXhr(client, { id: 1, url, method: 'GET', headers: {} }, 'sessionid=SECRET; csrftoken=abc', logs, async () => ['93.184.216.34'])
   return { calls, logs }
 }
 
@@ -74,6 +75,29 @@ describe('a public URL that leads somewhere private', () => {
     }
     expect(seen).toEqual([])
     expect(isPrivateAddress('93.184.216.34')).toBe(false)
+  })
+
+  it('is refused when its name does not resolve at all', async () => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (u: string) => { seen.push(String(u)); return { status: 200, headers: new Headers() } })
+    const failing = async (): Promise<string[]> => { throw new Error('ENOTFOUND') }
+    await expect(guardedFetch('https://nowhere.example/', {}, failing)).rejects.toThrow(/blocked/)
+    expect(seen).toEqual([])
+  })
+
+  it('keeps the method on a redirect the way a browser does', async () => {
+    const seen: Array<{ url: string; method: string | undefined }> = []
+    const answer = (status: number) => async (u: string, init: { method?: string }) => {
+      seen.push({ url: String(u), method: init.method })
+      return String(u).endsWith('/start')
+        ? { status, headers: new Headers({ location: 'https://public.example/end' }) }
+        : { status: 200, headers: new Headers() }
+    }
+    vi.stubGlobal('fetch', answer(302))
+    await guardedFetch('https://public.example/start', { method: 'PUT', body: 'x' }, publicDns)
+    vi.stubGlobal('fetch', answer(302))
+    await guardedFetch('https://public.example/start', { method: 'POST', body: 'x' }, publicDns)
+    expect(seen.map((s) => s.method)).toEqual(['PUT', 'PUT', 'POST', undefined])
   })
 
   it('drops the session cookie when a redirect leaves Instagram', async () => {

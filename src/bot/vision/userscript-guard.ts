@@ -66,9 +66,9 @@ async function assertPublic(url: string, lookup: Lookup): Promise<void> {
   try {
     addresses = await lookup(new URL(url).hostname)
   } catch {
-    return // does not resolve: the fetch itself will fail
+    throw new Error('blocked URL (name does not resolve)')
   }
-  if (addresses.some(isPrivateAddress)) throw new Error('blocked URL (resolves to a private address)')
+  if (addresses.length === 0 || addresses.some(isPrivateAddress)) throw new Error('blocked URL (resolves to a private address)')
 }
 
 /**
@@ -94,7 +94,12 @@ export async function guardedFetch(
     const location = res.status >= 300 && res.status < 400 ? res.headers?.get?.('location') : null
     if (!location) return res
     current = new URL(location, current).href
-    if (res.status !== 307 && res.status !== 308) request = { headers: request.headers }
+    // As a browser does: 303 always becomes GET, 301/302 only turn POST into
+    // GET; everything else keeps its method and body.
+    const method = (request.method ?? 'GET').toUpperCase()
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
+      request = { headers: request.headers }
+    }
   }
   throw new Error('too many redirects')
 }

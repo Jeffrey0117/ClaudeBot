@@ -24,7 +24,11 @@ vi.mock('../../src/config/env.js', () => ({
   env: { RELAY_PUBLIC_URL: '', RELAY_TUNNEL: false, USERSCRIPT_TOKEN: '', BAT_REMOTE_URL: '', BAT_REMOTE_TOKEN: '', BAT_REMOTE_FINGERPRINT: '' },
 }))
 vi.mock('../../src/remote/pairing-store.js', () => ({
-  findByCode: (code: string) => (code === 'GOODCODE' ? { code, chatId: 1, connected: false } : null),
+  findByCode: (code: string) => {
+    if (code === 'GOODCODE') return { code, chatId: 1, connected: false }
+    if (code === 'BATCODE') return { code, chatId: 1, connected: false, purpose: 'bat' }
+    return null
+  },
   markConnected: () => true,
   markDisconnected: () => {},
   resetAllConnectedFlags: () => 0,
@@ -117,6 +121,13 @@ describe('empty pairing code', () => {
     expect(chat.type).not.toBe('electron_chat_registered')
     const agent = await hello({ type: 'agent_register', code: '' }, '198.51.100.3')
     expect(agent.type).not.toBe('agent_registered')
+  })
+
+  it('a one-time credential code is not a machine pairing', async () => {
+    const agent = await hello({ type: 'agent_register', code: 'BATCODE' }, '198.51.100.60')
+    expect(agent.type).not.toBe('agent_registered')
+    const chat = await hello({ type: 'electron_chat_register', code: 'BATCODE', clientId: 'x' }, '198.51.100.61')
+    expect(chat.type).not.toBe('electron_chat_registered')
   })
 
   it('still accepts a real pairing code', async () => {

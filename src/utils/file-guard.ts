@@ -20,8 +20,10 @@ export function isReallyInsideDir(root: string, target: string): boolean {
   if (!isInsideDir(root, target)) return false
   try {
     return isInsideDir(realpathSync(root), realpathSync(target))
-  } catch {
-    return true // not on disk yet: the caller's existence check answers
+  } catch (err) {
+    // Not on disk yet: the caller's existence check answers. Anything else
+    // (no access, a link loop) is not a yes.
+    return (err as NodeJS.ErrnoException).code === 'ENOENT'
   }
 }
 
@@ -33,7 +35,8 @@ export function isSensitiveFile(filePath: string): boolean {
   // `.env::$DATA`, `notes.txt:hidden` — a colon after the drive letter names
   // a stream of the same file and slips past any check on the name.
   if (filePath.replace(/^[A-Za-z]:/, '').includes(':')) return true
-  const name = basename(filePath)
+  // Windows opens `.env.` and `.env ` as `.env`.
+  const name = basename(filePath).replace(/[. ]+$/, '')
   if (/^\.env\.(example|sample|template)$/i.test(name)) return false
   if (SECRET_NAMES.test(name)) return true
   return filePath.split(/[\\/]+/).some((part) => SECRET_DIRS.has(part.toLowerCase()))
@@ -44,5 +47,16 @@ export function refuseOutboundFile(projectPath: string, requestedPath: string): 
   const filePath = resolve(projectPath, requestedPath)
   if (!isReallyInsideDir(projectPath, filePath)) return '路徑不在專案目錄內'
   if (isSensitiveFile(filePath)) return '這個檔案含有金鑰或登入資料，不能送出'
+  // The file it really is, too: `notes.txt` may be a link to `.env`.
+  if (isSensitiveFile(realPathOrSelf(filePath))) return '這個檔案含有金鑰或登入資料，不能送出'
   return null
+}
+
+/** The path with links followed; the path itself when it is not on disk. */
+export function realPathOrSelf(filePath: string): string {
+  try {
+    return realpathSync(filePath)
+  } catch {
+    return filePath
+  }
 }

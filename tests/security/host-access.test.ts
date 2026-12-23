@@ -3,7 +3,7 @@
  * the machine the bot runs on. Each case below got through before the fix.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { QueueItem } from '../../src/types/index.js'
@@ -87,6 +87,39 @@ describe('who counts as restricted', () => {
 
     revokeLicense(admin.key)
     expect(isHostRestricted(adminChat)).toBe(true)
+  })
+
+  it('does not hand an admin chat to someone who presents the same client id with another credential', async () => {
+    const { isHostRestricted } = await import('../../src/auth/host-access.js')
+    const { createLicense } = await import('../../src/remote/license-store.js')
+    const store = await import('../../src/remote/virtual-chat-store.js')
+
+    const admin = createLicense('basic' as never, 'admin-2')
+    const path = [...files.keys()].find((k) => k.endsWith('licenses.json')) as string
+    const stored = files.get(path) as { licenses: Record<string, object> }
+    files.set(path, { licenses: { ...stored.licenses, [admin.key]: { ...stored.licenses[admin.key], admin: true } } })
+    const other = createLicense('basic' as never, 'ordinary')
+
+    const adminChat = store.getOrCreateVirtualChatWithLicense('shared-client-id', admin.key)
+    expect(isHostRestricted(adminChat)).toBe(false)
+
+    // The client id is not a secret: a pairing-code holder, or another licence, presents it.
+    const byPairing = store.getOrCreateVirtualChat('shared-client-id', 'SOMECODE')
+    const byOtherLicence = store.getOrCreateVirtualChatWithLicense('shared-client-id', other.key)
+    expect(byPairing).not.toBe(adminChat)
+    expect(byOtherLicence).not.toBe(adminChat)
+    expect(isHostRestricted(byPairing)).toBe(true)
+    expect(isHostRestricted(byOtherLicence)).toBe(true)
+
+    // The admin keeps their chat and their standing, and reconnects to the same one.
+    expect(store.getVirtualChatLicenseKey(adminChat)).toBe(admin.key)
+    expect(store.getOrCreateVirtualChatWithLicense('shared-client-id', admin.key)).toBe(adminChat)
+    expect(store.getOrCreateVirtualChat('shared-client-id', 'SOMECODE')).toBe(byPairing)
+
+    // And the reverse: a chat opened with a pairing code is not upgraded by a licence.
+    const paired = store.getOrCreateVirtualChat('paired-first', 'SOMECODE')
+    expect(store.getOrCreateVirtualChatWithLicense('paired-first', admin.key)).not.toBe(paired)
+    expect(isHostRestricted(paired)).toBe(true)
   })
 })
 
@@ -179,6 +212,40 @@ describe('directives in an AI reply', () => {
     expect(isSensitiveFile('C:\\proj\\notes.txt:hidden')).toBe(true)
     expect(isSensitiveFile('C:\\proj\\notes.txt')).toBe(false)
     expect(isSensitiveFile('C:\\proj\\.env.example')).toBe(false)
+  })
+
+  it('a credentials file is still one behind a trailing dot, a space, or a link', async () => {
+    const { isSensitiveFile, refuseOutboundFile } = await import('../../src/utils/file-guard.js')
+    expect(isSensitiveFile('C:\\proj\\.env.')).toBe(true)
+    expect(isSensitiveFile('C:\\proj\\.env ')).toBe(true)
+
+    const dir = projectWithSecrets()
+    let linked = true
+    try {
+      symlinkSync(join(dir, '.env'), join(dir, 'innocent.txt'), 'file')
+    } catch {
+      linked = false // this account may not create links; the name checks above still ran
+    }
+    if (linked) {
+      expect(refuseOutboundFile(dir, 'innocent.txt')).toMatch(/金鑰/)
+      const { executeDirectives, parseDirectives } = await import('../../src/utils/directives.js')
+      const { sent, telegram } = fakeTelegram()
+      await executeDirectives(parseDirectives('@file(innocent.txt)'), OWNER, telegram, dir)
+      expect(sent.filter((s) => s.method === 'sendDocument')).toEqual([])
+    }
+    // A folder junction needs no special permission, so this part always runs:
+    // `docs` is really the folder that holds the signing certificate.
+    mkdirSync(join(dir, '.codesign'))
+    writeFileSync(join(dir, '.codesign', 'cert.txt'), 'private')
+    symlinkSync(join(dir, '.codesign'), join(dir, 'docs'), 'junction')
+    expect(refuseOutboundFile(dir, 'docs/cert.txt')).toMatch(/金鑰/)
+    const directives = await import('../../src/utils/directives.js')
+    const viaJunction = fakeTelegram()
+    await directives.executeDirectives(directives.parseDirectives('@file(docs/cert.txt)'), OWNER, viaJunction.telegram, dir)
+    expect(viaJunction.sent.filter((x) => x.method === 'sendDocument')).toEqual([])
+
+    expect(refuseOutboundFile(dir, 'notes.txt')).toBeNull()
+    console.error(`[test] link case ${linked ? 'ran' : 'SKIPPED (no permission to create links)'}`)
   })
 
   it('@upload refuses credentials files and sibling folders', async () => {

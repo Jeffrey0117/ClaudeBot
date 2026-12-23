@@ -11,7 +11,7 @@ import path from 'node:path'
 import { CdpClient, listTargets, findOrOpenPage } from './cdp-client.js'
 import { isCdpAvailable, ensureChromeCdp, CDP_PORT } from './chrome-cdp.js'
 import { buildGmShim, buildDownloadShim } from './gm-shim.js'
-import { guardedFetch, isFetchAllowed, isInstagramUrl, safeDownloadName } from './userscript-guard.js'
+import { guardedFetch, isFetchAllowed, isInstagramUrl, safeDownloadName, type Lookup } from './userscript-guard.js'
 
 const BINDING = '__cbGM'
 const MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -63,6 +63,7 @@ export async function serviceXhr(
   req: { id?: number; url?: string; method?: string; headers?: Record<string, string>; data?: string | null; responseType?: string },
   cookieHeader: string,
   logs: string[],
+  lookup?: Lookup,
 ): Promise<void> {
   try {
     // The page decides `req.url`: never fetch this machine's own services or
@@ -85,7 +86,7 @@ export async function serviceXhr(
     const headers: Record<string, string> = { ...defaults, ...(req.headers ?? {}) }
     // The Instagram session goes to Instagram only — it used to be attached to every host.
     if (isIg && cookieHeader && !Object.keys(headers).some((h) => h.toLowerCase() === 'cookie')) headers.Cookie = cookieHeader
-    const res = await guardedFetch(String(req.url), { method: req.method ?? 'GET', headers, body: req.data ?? undefined })
+    const res = await guardedFetch(String(req.url), { method: req.method ?? 'GET', headers, body: req.data ?? undefined }, lookup)
     logs.push(`xhr ${res.status}: ${String(req.url).slice(0, 70)}`)
     const wantBinary = req.responseType === 'blob' || req.responseType === 'arraybuffer'
     let resp: Record<string, unknown>
