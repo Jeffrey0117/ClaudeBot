@@ -20,283 +20,422 @@
 
 ---
 
-發一則 Telegram 訊息，Claude 直接改你的 codebase。即時串流輸出、隨時切換 AI 模型、排 10 個任務然後去散步。全在手機上完成。
+發一則 Telegram 訊息，Claude 就改你專案資料夾裡的程式，邊做邊把過程串流到聊天裡。跑到一半想補充就直接打字，切換專案、把工作交給另一台電腦，全在手機上完成。
 
-不需要 API key、不需要雲端中繼。ClaudeBot 直接呼叫你機器上的 CLI 工具 — 整條管線都是你的。
+ClaudeBot 用的是你電腦上已經登入的 Claude Code CLI，所以核心功能不需要任何 AI 的 API key，只要一個 Telegram bot token。少數選用功能有自己的金鑰（見[設定](#設定)）。
 
 ## 為什麼選 ClaudeBot？
 
-大部分「Telegram + AI」專案都是薄薄的轉發器 — 貼個 prompt，拿個回覆。ClaudeBot 是一個**平台**：
+大部分「Telegram + AI」專案都是薄薄的轉發器：貼個 prompt，拿個回覆。ClaudeBot 是一個**平台**：
 
-- **你發訊息，AI 改你的程式碼** — 真實檔案、真實 git repo、完整專案上下文
-- **即時串流** — 每秒更新工具呼叫、執行時間、進度狀態
-- **多 AI 智慧路由** — Claude 做重活、Gemini 做輕活、auto-router 自動分流
-- **佇列系統** — 連發多個請求，依序執行，跨 bot 檔案鎖互斥
-- **Session 記憶** — 透過 `--resume` 每個專案獨立保持對話上下文，不會斷
-- **插件零 AI 成本** — 截圖、骰子、計時器、系統資訊、網頁搜尋 — 即時、免費
-- **一份程式碼跑多個 Bot** — 跑 5+ 個 bot，用 `/newbot` 從 Telegram 直接新增
-- **語音寫程式** — 對著 Telegram 講話，本地 Sherpa-ONNX 辨識，AI 直接執行
-- **遠端配對** — `/pair` 配對遠端電腦，AI 透過 WebSocket + MCP 直接讀寫遠端檔案
-- **AI 指令系統** — Claude 自主觸發指令、傳檔案、用按鈕問你問題
-- **四層記憶** — 書籤、釘選、AI 記憶、Vault 索引，跨 session 保持上下文
-- **Git Worktree 隔離** — 多個 bot 同時在不同分支上開發同一個專案
-- **跨專案委派** — AI 偵測到其他專案需要改動時自動排隊執行
+- **你發訊息，AI 改你的程式碼** — 真實檔案、真實 git repo、專案自己的上下文
+- **即時串流** — 私人對話裡，回覆會一邊產生一邊寫進同一則訊息（最快每 300ms 更新一次）
+- **一直開著的 session** — 每個本機專案保有一個常駐的 Claude session；跑到一半再傳訊息會中斷目前回合、接上你的補充，`/cancel` 只停這一回合，session 還在
+- **每專案一條佇列** — 工作依專案排隊，不同專案可以同時跑（最多 `MAX_PARALLEL` 個，預設 3），跨 bot 的鎖檔避免兩個 bot 同時動同一個資料夾
+- **Session 記憶** — 每個專案透過 `--resume` 接續對話；session 過期或輪替時，下一個 session 從存下來的摘要接手
+- **選模型** — `/model` 切換 Claude Haiku / Sonnet / Opus、Gemini 或 Auto（各自實際的行為見 [AI 後端](#ai-後端)）
+- **插件** — 截圖、骰子、計時器、系統資訊、網頁搜尋等，由 bot 自己執行，不花 AI 回合
+- **一份程式碼跑多個 Bot** — 一個啟動器替每個 `.env`、`.env.bot2`… 各開一個 bot；`/newbot` 可從 Telegram 新增
+- **語音** — 對著 Telegram 講話，本機 Sherpa-ONNX 辨識，AI 直接執行
+- **遠端配對** — `/pair` 另一台電腦，AI 透過 WebSocket + MCP 在那台讀、寫、執行
+- **AI 指令** — Claude 可以觸發 bot 指令、傳檔案、發布網頁、用按鈕問你
+- **記憶** — 書籤、上下文釘選、AI 記憶、訊息索引
+- **Git Worktree 隔離** — 多個 bot 可以在不同分支上做同一個專案
+- **`/deep`** — Opus、兩倍回合上限，外加要求分派 subagent 的提示
+- **`/parallel`** — 同時跑多個任務，每個任務一個 worktree
+- **跨專案委派** — `@run(專案)` 把任務排到另一個專案
 
 ## 與其他方案比較
 
 | | ClaudeBot | tmux bridge | API wrapper |
 |---|---|---|---|
-| 輸出 | 即時串流 + 工具進度 | 完成後才回傳 | 不適用 |
-| 併發 | 佇列 + 跨 bot 檔案鎖 | 單一請求 | 不適用 |
-| 認證 | Chat ID + bcrypt + 速率限制 | 無 | API key |
-| 多專案 | 每專案獨立 session，自動恢復 | 單一 session | 不適用 |
-| 介面 | 按鈕、建議、語音 | 純文字 | Web 表單 |
+| 輸出 | 串流進訊息（私人對話） | 完成後才回傳 | 不適用 |
+| 併發 | 每專案佇列 + 跨 bot 檔案鎖 | 單一請求 | 不適用 |
+| 認證 | Chat ID 白名單、選用密碼（支援 bcrypt 雜湊）、速率限制 | 無 | API key |
+| 多專案 | 每專案獨立 session，自動接續 | 單一 session | 不適用 |
+| 介面 | 按鈕、語音、選用的後續建議 | 純文字 | Web 表單 |
 | 擴充 | 插件系統 + Plugin Store | Shell 腳本 | YAML 設定 |
-| 記憶 | 四層（書籤/釘選/AI 記憶/Vault） | 無 | 無狀態 |
-| 遠端 | WebSocket 配對 + 10 個 MCP 工具 | 僅 SSH | 不適用 |
+| 記憶 | 書籤／釘選／AI 記憶／訊息索引 | 無 | 無狀態 |
+| 遠端 | WebSocket 配對，AI 可用 25 個 MCP 工具 | 僅 SSH | 不適用 |
 
 ## 架構
 
 ```
-Telegram ──> ClaudeBot ──> Claude / Gemini / Codex
+Telegram ──> ClaudeBot ──> Claude Code CLI（預設）／Gemini CLI
   (你)          │              │
               插件           專案 ──> @run(其他專案)
-          (零成本)            │
-                          CloudPipe ──> 自動部署
+         (不花 AI 回合)        │
+                          已配對的電腦（WebSocket relay）
 ```
 
 ## 功能
 
+### AI 後端
+
+| 後端 | 是什麼 | 怎麼用到 |
+|------|--------|----------|
+| `channel` | 每個專案一個常駐的 Claude Code session。跑的時候打字會中斷目前回合，接著處理你的訊息。 | 本機專案的預設。`/channel off` 讓該專案改回「每則訊息跑一次 CLI」；`/channel status` 查看。 |
+| `claude` | 每則訊息跑一次 Claude Code CLI（`--resume` 接續對話）。 | `/channel off` 之後；配對的遠端 session 也一律走這條，除非設了 `CHANNEL_REMOTE=1`。 |
+| `gemini` | Gemini CLI（Flash-Lite／Flash／Pro）。 | `/model`，需安裝 Gemini CLI。文字訊息只有在 `channel` 關閉的專案才會用到它。照片不會傳給 Gemini。 |
+| `auto` | 關鍵字分流：架構、設計類字眼 → Opus，寫程式類字眼 → Sonnet，其餘用 `DEFAULT_MODEL`。 | `/model` → Auto。 |
+| `flaude` | 把對話交給同一台電腦上的 [Flaude](docs/flaude-door.md)。 | 設定 `FLAUDE_DOOR_URL`，然後用 `/flaude`、`/today`。 |
+| `bat-remote` | 讓回合在 Better Agent Terminal 主機上跑。 | `BAT_REMOTE_*` 設定，見 [docs/bat-remote-protocol.md](docs/bat-remote-protocol.md)。 |
+
+`codex` 後端有註冊，但只是佔位：它會回「尚未提供」。
+
 ### AI 指令系統
 
-Claude 不只是回覆 — 它**採取行動**。AI 可以在回應中嵌入指令，bot 攔截並執行：
+Claude 可以在回覆裡寫指令（各佔一行），bot 會把它們從文字中拿掉並執行：
 
 | 指令 | 功能 | 範例 |
 |------|------|------|
-| `@cmd(/command)` | 執行任何 bot 指令 | `@cmd(/restart)`、`@cmd(/schedule bitcoin 09:00)` |
-| `@file(path)` | 傳送檔案給使用者 | `@file(report.md)` |
+| `@cmd(/command)` | 執行 bot 指令 | `@cmd(/schedule bitcoin 09:00)` |
+| `@file(path)` | 把專案裡的檔案傳給你 | `@file(report.md)` |
 | `@confirm(q\|a\|b)` | 顯示選擇按鈕 | `@confirm(用哪個資料庫？\|PostgreSQL\|SQLite)` |
-| `@notify(msg)` | 發送獨立通知 | `@notify(Build 完成，0 errors)` |
-| `@run(project)` | 委派任務到其他專案 | `@run(CloudPipe) 更新 API endpoint` |
-| `@pipe(service.action)` | 呼叫 CloudPipe API | `@pipe(monitor.status)` |
+| `@notify(msg)` | 另發一則通知 | `@notify(Build 完成，0 errors)` |
+| `@upload(path)` | 上傳檔案並回傳網址（圖片需設 `DUK_UPLOAD_URL`／`DUK_API_KEY`） | `@upload(chart.png)` |
+| `@page(path\|title)` | 把生成的 HTML 頁面發布在 relay 上並傳回網址 | `@page(report.html\|週報)` |
+| `@run(專案) 任務` | 把任務排到另一個專案 | `@run(CloudPipe) 更新 API endpoint` |
+| `@pipe(service.action)` | 呼叫 CloudPipe | `@pipe(monitor.status)` |
+| `@pin(文字)`／`@unpin(N)`／`@pin_update(N, 文字)` | 管理上下文釘選 | `@pin(我們用 Prisma)` |
+| `@learn(規則)` | 記下一條規則給之後的回合用 | |
 
-你說「每天九點推播比特幣價格」，Claude 回覆確認的同時自動執行 `@cmd(/schedule bitcoin 09:00)`。
+會改動東西的指令（`/restart`、`/deploy`、`/land`、`/sync`、`/install`、`/uninstall`、遠端控制類指令等）不會因為 Claude 說了就執行：你會先看到 ✅／❌ 按鈕。`@file` 和 `@upload` 只交出專案內的檔案，而且不交出憑證類檔案（`.env*`、金鑰、session 與配對資料）。
 
-### 四層記憶系統
+### 記憶
 
-上下文是 AI 對話最難的問題。ClaudeBot 用四層互補架構解決：
-
-| 層級 | 指令 | 持久性 | 用途 |
+| 層級 | 指令 | 存在哪 | 用途 |
 |------|------|--------|------|
-| **書籤** | `/save` → 📌 | 每專案 JSON | 快速存取程式碼片段、設定 |
-| **上下文釘選** | `/save` → 📎 | 每次 prompt 自動注入 | 「永遠記住：我們用 Prisma 不用 Sequelize」 |
-| **AI 記憶** | `/save` → 🧠 | 外部知識庫 | 長期專案知識 |
-| **Vault** | `/vault` | 訊息索引 | 搜尋/回溯任何過去對話 |
+| **書籤** | 回覆某則訊息並打 `/save` → 📌 | `data/clips.json`，依聊天（最多 20 則）；`/recall`、`/unsave` | 快速找回片段 |
+| **上下文釘選** | `/save` → 📎，或 `/context pin` | 依專案（最多 10 則），每次 prompt 都帶上 | 「我們用 Prisma 不用 Sequelize」 |
+| **AI 記憶** | `/save` → 🧠 | 請 AI 用另外安裝的 `claude-mem` 工具存起來 | 長期筆記 |
+| **Vault** | `/vault` | 你發的文字訊息的索引（每則存 100 字預覽） | 搜尋、`/vault inject`、`/vault summary` |
 
-**Vault** 靜默索引每一則訊息。AI 失憶時，`/vault inject` 拉回相關歷史。`/vault summary` 生成今天對話摘要。
+`/save`、`/recall`、`/unsave` 來自 `clip` 插件，`/vault` 來自 `vault` 插件，兩者都要列在 `PLUGINS` 裡才有。`/vault inject`、`/vault summary` 和 🧠 各會花一個 AI 回合。
 
-**Context Digest** — Claude 每次回覆自動生成結構化 `[CTX]` 摘要（狀態、摘要、待辦、下一步）。當你只回「好」或「OK」，bot 自動注入這段摘要，Claude 就知道你在聊什麼。
+**Context Digest** — Claude 每次回覆結尾會寫一段 `[CTX]`（狀態、摘要、待辦、下一步、檔案）。bot 把它從你看到的文字裡拿掉，依專案存起來；當你只回一句短話（「好」「OK」）或開新 session 時，會把它放回你的訊息前面。`/ctx` 查看、`/ctx clear` 清除、`/ctx reload` 重新讀取規格檔。
 
 ### 智慧 UI
 
-ClaudeBot 把 Claude 的回覆變成互動式 Telegram 介面：
-
-- **選項偵測** — 帶選擇提示的編號清單自動變成 inline 按鈕
-- **是否偵測** — 回覆末尾的問題自動生成確認按鈕
-- **後續建議** — 每次回覆後，AI 生成 1-3 個可行動的建議按鈕
-- **平行任務偵測** — 偵測到你發了任務清單，建議用 `/parallel` 併行執行
+- **選項偵測** — 帶「請選一個」提示的編號清單會變成按鈕
+- **是否偵測** — 回覆結尾的問句會附上確認按鈕
+- **平行任務偵測** — 在 git 專案裡發一串任務，會建議用 `/parallel`
+- **後續建議** — 回覆後最多 3 個下一步按鈕；預設關閉，設 `SUGGESTIONS_ENABLED=1` 才有
 
 ### 多 Bot 與 Git Worktree
 
-一份程式碼跑 5+ 個 bot 實例。每個 bot 有自己的 git worktree 分支：
+啟動器（`npm run dev`）替每個設定檔開一個 bot：`.env`、`.env.bot2`、`.env.bot3`…。`/newbot <BOT_TOKEN>` 會寫出下一個；啟動器只在啟動時讀設定檔清單，所以要重新執行啟動器，新 bot 才會上線。在主 `.env` 設 `BOT_SLEEP_AFTER_MIN`，閒置的副 bot 會被停掉，下一則訊息來時再啟動。
+
+在某個 bot 的設定檔裡設 `WORKTREE_BRANCH`，那個 bot 就在自己的 git worktree 裡工作：
 
 ```
-ProjectName/           ← main 分支（正式版）
-ProjectName--bot1/     ← bot1 的 worktree
-ProjectName--bot2/     ← bot2 的 worktree
+ProjectName/           ← master
+ProjectName--bot1/     ← WORKTREE_BRANCH=bot1
+ProjectName--bot2/     ← WORKTREE_BRANCH=bot2
 ```
 
-- `.env` 設定 `WORKTREE_BRANCH=bot1` → 自動建立隔離 worktree
-- 佇列、鎖、session 都以 worktree 路徑為 key — 零衝突
-- `/deploy` → 在分支 commit → merge 到 main → push
+- `WORKTREE_PROJECTS` 可以把範圍限定在指定的專案
+- 佇列、鎖、session 都以 worktree 路徑為 key
+- `/deploy <commit 訊息>` — commit → 併入 `master` → push（並同步其他 worktree）
+- `/land` — 只把這個 bot 的分支併入 `master` 並 push
+- `/sync` — 把 `master` 併進每個 worktree，遇到衝突或型別錯誤就還原
+- 基準分支固定是 `master`；主分支叫別的名字的 repo 不支援
 
 ### 遠端配對
 
-把任何電腦配對到你的 bot。AI 透過 WebSocket 操作遠端檔案系統：
+配對另一台電腦，AI 就在那台工作：
 
 ```
-Telegram → Bot (你的電腦) → WebSocket → Agent (遠端電腦)
-                                          └── 11 個 MCP 工具：
-                                              讀、寫、列目錄、搜尋、
-                                              grep、執行、系統資訊、
-                                              專案總覽、下載、上傳、
-                                              列出專案
+Telegram → Bot (你的電腦) ← WebSocket relay ← Agent (遠端電腦)
+                                              └── AI 可以呼叫的工具：
+                                                  16 個 remote_*（讀、寫、列目錄、搜尋、grep、
+                                                  執行、系統資訊、專案總覽、下載、上傳、刪除、
+                                                  搬移、剪貼簿、通知、背景啟動、打包下載）
+                                                  9 個 ab_* 瀏覽器工具
 ```
 
-- `/pair code@192.168.1.50:3100` — 連線
-- `/projects` — 列出遠端電腦上的專案資料夾
-- `/grab /path/to/file` — 從遠端下載
-- `/rstatus` — 檢查遠端系統狀態
-- **文件推送** — 配對時傳任何檔案給 bot → 自動傳到遠端電腦
-- **遠端專屬使用者** — 設定 `REMOTE_CHAT_IDS` 讓使用者只能透過遠端配對使用（擋掉本機指令）
-- **額度管理** — `allot` 插件管理每台遠端的速率限制與每週預算（僅管理員）
+1. 設定 `REMOTE_ENABLED=true`。主 bot 在 `RELAY_PORT`（預設 9877）提供 relay。同一個區網這樣就夠；跨網路請設 `RELAY_TUNNEL=true`（cloudflared 或 localtunnel 通道）或 `RELAY_PUBLIC_URL`。
+2. 傳 `/pair`。bot 會回覆 relay 網址和一組一次性配對碼，5 分鐘內有效。
+3. 在另一台電腦上，把它們貼進桌面客戶端（用 `npm run pack` 打包），或直接跑 agent：
+
+```bash
+npm run remote -- <relay-url> <code> [base-dir]
+```
+
+- `/machines` — 列出已配對的電腦並切換；`/unpair` — 斷開
+- `/grab <path>` — 從遠端下載檔案；`/rstatus`、`/rlog` — 系統狀態與 log
+- `/rx`、`/rls`、`/rshot`、`/ropen`、`/ron`、`/rkill`、`/rclip`、`/rnotify`、`/rpull`、`/rpower` — 跑指令、列資料夾、截圖、開網址或程式等等
+- `/js` — 透過 DevTools Protocol 在遠端電腦的 Chrome 執行 JavaScript
+- **檔案推送** — 配對中把非圖片的檔案傳給 bot，會存到遠端的 `~/Downloads`（說明文字可指定其他路徑）
+- **遠端專屬使用者** — `REMOTE_CHAT_IDS` 裡的 chat ID 只能使用配對的電腦，碰不到這台主機
+- **額度** — `allot` 插件替每個配對的聊天設定速率限制與每週預算
+- agent 上有黑名單，拒絕破壞性的 shell 指令（`rm -rf`、`format`、殺掉所有 Node 程序…）
+
+更多說明：[docs/remote-pairing.md](docs/remote-pairing.md)。
 
 ### 語音管線
 
 ```
-Telegram 語音 → OGG → ffmpeg 16kHz WAV → Sherpa-ONNX (本地)
-     → biaodian 標點 → 選配 Gemini 精修 (⚡)
+Telegram 語音 → OGG → ffmpeg 16kHz 單聲道 WAV → Sherpa-ONNX（本機，Python）
+     → 標點後備（biaodian）→ Gemini CLI 整理顯示的文字（完成前標 ⚡）
 ```
 
-- 完全離線 ASR — 基本轉錄不需要任何 API
-- 有序訊息緩衝確保語音 + 文字按發送順序到達
-- `/asr on/off` 切換每個使用者的語音辨識
+- 辨識在本機進行；多個 bot 時只有主 bot 載入模型，其他 bot 透過本機 port 向它要結果
+- 有序訊息緩衝讓語音和文字維持你發送的順序
+- `/asr` — 只把下一則語音轉成文字、不送 AI；`/asr on` 維持這個模式 5 分鐘；`/asr off` 結束
 
 ### 有序訊息緩衝
 
-訊息可能亂序到達 bot（網路延遲、語音轉錄延遲）。緩衝修正這個問題：
+訊息可能亂序到達 bot（網路、轉錄延遲）。緩衝把順序排回來：
 
-- 以 Telegram `message_id`（遞增）為 key，每個聊天獨立
-- 語音條目初始為 `pending` — 阻止 flush 直到轉錄完成
-- 1 秒文字計時器、30 秒過期清掃
-- 切換專案時自動 flush
+- 每個聊天依 Telegram `message_id` 排序
+- 語音條目是 `pending`，轉錄完成前不會送出
+- 單獨一則文字等 350ms，還有訊息陸續進來時等 1 秒；超過 30 秒的會被清掉
+- 切換專案時送出
 
-### 插件生態系
+### 插件
 
-20+ 內建插件，全部**零 AI 成本**（不消耗 token）：
+`src/plugins/` 內附 21 個插件。插件要列在 `PLUGINS` 才會執行（設定精靈建議的是 `screenshot,dice,reminder,sysinfo,browse,cost`）；沒啟用的插件，它的指令會回覆「未啟用」。
 
 | 插件 | 指令 | 功能 |
 |------|------|------|
-| Allot | `/allot` | 遠端額度管理（速率限制 + 每週預算，僅管理員） |
-| Browse | `/browse` | Chrome DevTools Protocol 瀏覽器自動化 |
-| Calc | `/calc` | 數學運算、日期計算、單位換算 |
-| Clip | `/save` `/recall` | 統一記憶路由（書籤/釘選/AI 記憶） |
-| Cost | `/cost` `/usage` | 按模型和專案追蹤 API 花費 |
-| Dice | `/dice` `/coin` | 隨機數字和擲硬幣 |
-| GitHub | `/star` `/follow` | Star repo、追蹤用戶、搜尋 |
-| Map | `/map` | 地點查詢 → Google Maps 連結 |
-| MCP | `/mcp` | 連接 MCP server，列出並呼叫外部工具 |
-| Mdfix | `/mdfix` | 修正 Telegram Markdown 渲染問題 |
-| Remote | `/pair` `/grab` | 遠端電腦配對與檔案傳輸 |
-| Reminder | `/remind` | 一次性計時器（`5m`、`14:30`） |
-| Scheduler | `/schedule` | 每日定時任務（如每天 09:00 推播比特幣價格） |
-| Search | `/search` | 透過 SearXNG 網頁搜尋 |
-| Stats | `/stats` | 使用分析 — 訊息、模型、專案、時間序列 |
-| Sysinfo | `/sysinfo` | CPU、記憶體、磁碟、網路資訊 |
-| Task | `/task` | 每日任務規劃表（時間段、狀態指示） |
-| Vault | `/vault` | 訊息索引、搜尋、上下文回溯、摘要 |
-| Write | `/write` | 快速筆記寫入 |
+| allot | `/allot` | 配對聊天的速率限制與每週預算 |
+| browse | `/browse` | 互動式瀏覽器（有設 `PINCHTAB_URL` 用 PinchTab，否則用 Playwright） |
+| calc | `/calc` | 計算機 |
+| chain | `/chain` | 把步驟（`bv`、`pipe`、`notify`、`wait`、`/指令`）串成工作流；`{{prev}}`／`{{step.N}}`；每日排程 |
+| clip | `/save` `/recall` `/unsave` | 書籤／釘選／AI 記憶 |
+| cost | `/cost` `/usage` | 花費面板；`/usage` 需要 `ANTHROPIC_ADMIN_KEY` |
+| dice | `/dice` `/coin` | 骰子與擲硬幣 |
+| github | `/star` `/follow` | Star repo、追蹤使用者（`GITHUB_TOKEN`） |
+| map | `/map` | 把存下的地點變成 Google Maps 連結 |
+| mcp | `/mcp` | 列出並呼叫 MCP server 的工具 |
+| mdfix | `/mdfix` | 把 GitHub Markdown 轉成 Telegram 顯示得出來的格式 |
+| reminder | `/remind` | 計時器：`/remind 5m 喝水`（秒、分、時；重啟後消失） |
+| remote | `/desktop` `/downloads` `/ls` `/rcat` `/rwrite` `/rinfo` `/rexec` `/find` | 配對電腦的檔案與指令面板 |
+| scheduler | `/schedule` | 每日比特幣價格推播：`/schedule bitcoin 09:00` |
+| screenshot | `/screenshot` | 桌面或網址截圖 |
+| search | `/search` | DuckDuckGo 搜尋 |
+| stats | `/stats` | 活動統計 |
+| sysinfo | `/sysinfo` | CPU、記憶體、磁碟 |
+| task | `/task` | 每日時間表與通知 |
+| vault | `/vault` | 訊息索引：搜尋、注入、摘要 |
+| write | `/write` `/writenote` | AI 寫文章或筆記 — 用 `ANTHROPIC_API_KEY` 呼叫 Anthropic API |
 
-**Plugin Store** — 從 Telegram 瀏覽和安裝社群插件：
+**Plugin Store** — 從 [registry](https://github.com/Jeffrey0117/claudebot-plugins) 安裝更多：
+
 ```
-/store          ← 瀏覽可用插件
-/install name   ← 從 GitHub registry 安裝
-/uninstall name ← 移除
-/reload         ← 不重啟即時熱載入
+/store          ← 瀏覽 registry
+/install name   ← 從 registry 安裝插件
+/uninstall name ← 移除插件（會刪掉 src/plugins 下的資料夾）
+/reload         ← 不重啟就重新載入插件
 ```
 
 ### 生產力工具
 
-- **待辦** (`/todo`、`/todos`) — 每專案任務清單，`/todos all` 跨專案檢視
-- **靈感** (`/idea`、`/ideas`) — 標籤分類的靈感記錄，`#dev`、`#biz`、`#life` 自動圖示
-- **任務規劃** (`/task`) — 每日時間表、狀態指示器（✅🔔⏰⬜）、自動通知
-- **定時排程** (`/schedule`) — 每日固定時間推播
-- **提醒** (`/remind`) — 一次性計時器，支援相對（`5m`）和絕對（`14:30`）時間
+- **待辦**（`/todo`、`/todos`）— 每專案清單，`/todos all` 跨專案檢視
+- **靈感**（`/idea`、`/ideas`）— 帶標籤的靈感記錄；`#dev`、`#biz`、`#life` 有各自的圖示
+- **任務規劃**（`/task`，插件）— 每日時間表（✅🔔⏰⬜）與通知
+- **指令鏈**（`/chain`，插件）— 存下多步驟工作流，可設每日 `HH:MM` 執行
+- **提醒**（`/remind`，插件）— 一次性計時器
+- **專案捷徑**（`/fav`、`/1`–`/9`）— 跳到加了書籤的專案
+- **`/run <專案> <prompt>`** — 不切換專案，對另一個專案下一次指令
+- **`/last`** — 重送最近的訊息
+
+### 網頁工具
+
+- **`/bv <url> [指令]`** — Browser Vision：Playwright 開啟網頁，Gemini 看截圖；給了指令就自己點、自己打字直到完成。`/bv save`／`/bv play` 把一次操作存成 playbook 再重播。需要 `GEMINI_API_KEY`。有 CAPTCHA 或重度防機器人的網站可能會被擋。
+- **`/sniff <url> [秒數]`** — 用 Chrome 開啟網頁，列出它呼叫的 JSON API
+- **`/us`** — 保存油猴腳本（`/us add`）並在某個網頁上執行（`/us run <名稱> <url>`），下載的檔案會傳回來
+- **`/igdl <連結>`** — 下載 Instagram 貼文或 Reel
+- **`/ig`** — 透過已登入的 Chrome 立即或排程發 Instagram 貼文
+
+`/sniff`、`/us`、`/js`、`/ig` 是透過 DevTools Protocol（port 9222）操作一個專用設定檔的 Chrome。
 
 ### 跨專案委派
 
-Claude 偵測到任務跨多個專案時自動委派：
-
 ```
 你：「更新 API 格式，然後讓 ClaudeBot 用新格式」
-Claude：修好 ClaudeBot 的程式碼，然後：
+Claude：修好 ClaudeBot 的程式碼，然後寫：
   @run(CloudPipe) 更新 API endpoint 接受新格式
 ```
 
-Bot 自動在目標專案排隊。不需手動切換。
+bot 會把這個任務排到指定的專案；找不到專案時會告訴你。
 
 ### CloudPipe 整合
 
-如果你有跑 [CloudPipe](https://github.com/Jeffrey0117/CloudPipe)，ClaudeBot 可以透過 `@pipe` 控制：
+如果你有跑 CloudPipe（作者自架的部署伺服器；設定 `CLOUDPIPE_URL`，或把它放在旁邊的 `CloudPipe` 資料夾），Claude 可以用 `@pipe` 呼叫它：
 
 ```
-@pipe(monitor.status)         ← 檢查所有監控的 URL
+@pipe(monitor.status)         ← 所有監控中的 URL
 @pipe(monitor.add, URL)       ← 新增健康檢查
-@pipe(gateway.tools)          ← 列出所有跨專案 MCP 工具
+@pipe(gateway.tools)          ← 列出 gateway 工具
 @pipe(health)                 ← CloudPipe 是否在跑？
 ```
 
+另有 `monitor.check`／`monitor.remove`、`gateway.call`／`gateway.pipelines`／`gateway.refresh`。`/x1 <想做的事>` 會問 CloudPipe 的索引哪個專案做得到，`/repo` 顯示目前專案的 `.repo` 檔。
+
+### 即時草稿串流
+
+- **節流更新** — 最快每 300ms 編輯一次；變動很小時會多等一下，被 Telegram 限速時自動放慢
+- **`[CTX]` 不會出現** — 串流時就先拿掉
+- **後備** — 先用 Markdown 編輯，失敗改純文字編輯，再不行就刪掉草稿重新發送
+- **僅限私人對話** — 群組只收到最後的訊息
+
+### 深度分析模式
+
+```
+/deep 分析 auth 模組的安全漏洞
+```
+
+- **Opus**
+- **兩倍回合上限** — 2 × `MAX_TURNS`，沒設時為 30
+- **要求 Claude 把問題分給 subagent 的提示。** 可以另外放一份 `data/subagent-spec.md` 加上你自己的規範；repo 沒有附這個檔。
+
+### 平行執行
+
+```
+/parallel
+1. 前端加登入頁
+2. 資料庫建 user 表
+3. 寫 API 認證端點
+```
+
+你按下確認後，每個任務各有一個 git worktree 和一個 Claude CLI 程序。最多 `MAX_PARALLEL` 個任務（預設 3，上限 10）。
+
+- `/parallel status` — 進度
+- `/parallel cancel` — 放棄這批工作並移除 worktree
+- 任務完成後，它分支上的 commit 會併回 `master`
+
+### 其他入口
+
+- **Jarvis** — 全螢幕紅點網頁：點一下、說話、聽回答。聽和說都由瀏覽器負責（瀏覽器沒聽到時改用本機辨識），並和管理員聊天共用同一個 session 與選定的專案。設了 `JARVIS_TOKEN` 和 `ADMIN_CHAT_ID` 才會在 `JARVIS_PORT`（3106）啟動。
+- **Web 儀表板** — 在 `127.0.0.1:3100` 看 bot 心跳、執行中的任務，還有聊天面板。設 `DASHBOARD=true`，並先 build 一次網頁（在 `src/dashboard/web` 執行 `npm install && npm run build`）。
+- **桌面客戶端** — 給另一台電腦配對與聊天用的 Electron 程式（`npm run pack`、`npm run chat`）。
+- **Flaude** — 設了 `FLAUDE_DOOR_URL` 之後，`/flaude` 把聊天接到一場 Flaude 對話，`/today` 顯示它的結果板。見 [docs/flaude-door.md](docs/flaude-door.md)。
+
 ### 更多功能
 
-- **Web 儀表板** — 即時 bot 監控、心跳追蹤、runner 狀態
-- **自動 commit** — AI 完成工作後自動 timestamp git commit
-- **`/deploy`** — 一個指令：commit → merge worktree 到 main → push
-- **`/deep`** — 深度分析模式（Opus + subagent，最大推理能力）
-- **`/parallel`** — 併行執行多個獨立任務
-- **`/claudemd`** — 自動生成 `CLAUDE.md` 專案文件
-- **`/ctx`** — 檢視 AI 的上下文摘要（它記得什麼）
-- **Bot 簡介自動更新** — Telegram bot 描述隨專案和模型即時更新
-- **圖片分析** — 傳照片，Claude 用 vision 分析
-- **等待趣聞** — 長任務等待時顯示有趣小知識
-- **智慧重啟** — AI 修改程式碼後自動重啟 bot（不需手動）
+- **自動 commit** — 設 `AUTO_COMMIT=true` 後，AI 改完檔案 bot 會 commit **並 push**（訊息為 `bot: auto-sync <時間>`）；在 worktree 裡還會併入 `master`
+- **`/claudemd`** — 讓 AI 撰寫或更新專案的 `CLAUDE.md`
+- **Bot 簡介** — bot 在 Telegram 的簡介會顯示目前選定的專案
+- **圖片分析** — 傳照片，Claude 會讀
+- **等待小知識** — 長時間等待時的小內容，需設 `TIDBITS_ENABLED=true`
+- **`/restart`** — 重啟這個 bot，或 `/restart all`；回來後會通知所有允許的聊天
+- **純文字捷徑** — 「部署 …」「重啟 …」這類短句不經 AI 直接處理
+- **啟動器通知** — 當機、重生、啟動事件會發到 `ADMIN_CHAT_ID`
+- **`/chat`** — 不選專案直接聊；`/new` 開新對話；`/status` 看佇列
+
+在 bot 裡打 `/help` 可以看到全部指令。
 
 ## 安全性
 
-- **Chat ID + bcrypt** 雙重認證
-- **速率限制**（per user）
-- **`shell: false`** 所有 process spawn
-- **zod 輸入驗證**
-- **禁止指令保護** — 防止 AI 執行 `taskkill /IM node.exe`（會殺掉自己）
-- **受保護檔案** — `.env`、`.sessions.json`、`.pairings.json` 不允許 AI 刪除
-- **跨 bot 檔案鎖** — 防止同時寫入同一專案
+- **Chat ID 白名單** — 只有 `ALLOWED_CHAT_IDS` 會得到回應
+- **密碼登入** — 選用：`AUTO_AUTH=true`（預設）時白名單裡的聊天不用 `/login`；設 `AUTO_AUTH=false` 才需要密碼。`LOGIN_PASSWORD_HASH` 用 bcrypt 比對，`LOGIN_PASSWORD` 是明文比對
+- **速率限制**，依聊天計（`RATE_LIMIT_WINDOW_MS` 內最多 `RATE_LIMIT_MAX` 則，預設每分鐘 10 則）
+- **AI CLI 以 `shell: false` 啟動**
+- **設定在啟動時用 zod 驗證**
+- **危險的 `@cmd` 要你確認** — AI 不能沒經你點按就重啟、部署或控制遠端電腦
+- **憑證檔不外流** — `@file`／`@upload` 拒絕 `.env*`、金鑰、session 與配對資料，以及專案外的任何檔案
+- **遠端指令黑名單** — 配對電腦上的 agent 拒絕破壞性指令
+- **跨 bot 檔案鎖** — `.claudebot.lock` 避免兩個 bot 同時在同一個專案資料夾工作
+
+注意：預設（`SKIP_PERMISSIONS`）Claude CLI 不會跳出權限詢問，所以 AI 可以改動你的使用者帳號改得到的任何檔案。`PROJECTS_BASE_DIR` 請只指向你願意讓它改的資料夾。
 
 ## 快速開始
-
-```bash
-npx claudebot-app
-```
-
-一行搞定 — 自動下載、安裝依賴、跑設定精靈、啟動 bot。
-
-> **前置需求：** Node.js 20+、[Claude CLI](https://docs.anthropic.com/en/docs/claude-code)（已登入）。
-> 選裝：Gemini CLI、Python 3.11+ + [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（語音辨識）。
->
-> ffmpeg 已**內建**，不需另外安裝。
-
-<details>
-<summary>手動安裝</summary>
 
 ```bash
 git clone https://github.com/Jeffrey0117/ClaudeBot.git
 cd ClaudeBot
 npm install
-npm run setup    # 互動式引導 — 自動建立 .env
+npm run setup    # 互動式精靈 — 寫出 .env
 npm run dev      # 或在 Windows 雙擊 start.bat
 ```
 
+精靈會問 bot token、你的 chat ID、專案資料夾、密碼、預設模型和要啟用的插件。
+
+> **前置需求：** Node.js 20.18+、git、[Claude CLI](https://docs.anthropic.com/en/docs/claude-code)（已登入）、從 @BotFather 拿到的 Telegram bot token。
+>
+> 選裝：
+> - **Gemini CLI** — Gemini 後端，以及語音轉錄文字的整理
+> - **語音** — Python 與 [Sherpa_ASR](https://github.com/Jeffrey0117/Sherpa_ASR)（以 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 為基礎），並裝好它的相依套件與模型。bot 先用 `SHERPA_SERVER_PATH`，沒有就找 ClaudeBot 旁邊的 `Sherpa_ASR` 資料夾，再沒有就把那個 repo clone 到那裡。
+> - **瀏覽器功能**（`/screenshot`、`/browse`、`/bv`）— `npx playwright install chromium`
+>
+> ffmpeg 隨安裝附帶（`ffmpeg-static`）。
+
+<details>
+<summary>引導式安裝腳本</summary>
+
+`node bin/cli.mjs`（在 clone 下來的資料夾裡）會替你做同樣的步驟：詢問安裝資料夾（預設 `~/claudebot`）、從 GitHub 下載 repo、執行 `npm install` 與設定精靈，最後問你要不要啟動 bot。已經裝過的話會改顯示選單：啟動、更新、重跑設定、顯示路徑。`package.json` 把它命名為 `claudebot-app` 以便用 `npx` 執行，但這個套件還沒發佈到 npm。
+
 </details>
+
+| 指令 | 做什麼 |
+|------|--------|
+| `npm run dev` | 啟動器：每個設定檔一個 bot |
+| `npm run dev:single` | 只跑一個 bot，不經啟動器 |
+| `npm run setup` | 設定精靈 |
+| `npm test` | 測試（vitest） |
+| `npm run build` | 編譯到 `dist/` |
+| `npm start` | 用編譯後的程式跑一個 bot，不經啟動器 |
+| `npm run remote -- <relay-url> <code>` | 在要配對的電腦上跑遠端 agent |
+| `npm run dashboard` | 單獨跑儀表板伺服器 |
+| `npm run pack` | 打包桌面客戶端（Windows；另有 `pack:mac`、`pack:linux`） |
+
+## 設定
+
+設定寫在 `.env`（見 [.env.example](.env.example)）；其他 bot 用 `.env.bot2`、`.env.bot3`…。
+
+| 變數 | 預設 | 用途 |
+|------|------|------|
+| `BOT_TOKEN` | 必填 | Telegram bot token |
+| `ALLOWED_CHAT_IDS` | 必填 | 允許使用 bot 的 chat ID，逗號分隔 |
+| `PROJECTS_BASE_DIR` | 必填 | 放專案的資料夾，可用逗號分隔多個 |
+| `AUTO_AUTH` | `true` | 白名單裡的聊天不用 `/login` |
+| `LOGIN_PASSWORD`／`LOGIN_PASSWORD_HASH` | 空 | 密碼，`AUTO_AUTH=false` 時必填其一 |
+| `DEFAULT_MODEL` | `sonnet` | `haiku`、`sonnet` 或 `opus` |
+| `MAX_TURNS` | 未設 | 每次請求的回合上限 |
+| `PLUGINS` | 空 | 要啟用的插件，逗號分隔 |
+| `SKIP_PERMISSIONS` | `true` | Claude CLI 不跳權限詢問 |
+| `ADMIN_CHAT_ID` | 未設 | 啟動器事件發到哪；Jarvis 也需要 |
+| `AUTO_COMMIT` | `false` | AI 改完後 commit 並 push |
+| `WORKTREE_BRANCH`／`WORKTREE_PROJECTS` | 空 | 這個 bot 的 worktree 隔離 |
+| `MAX_PARALLEL` | `3` | 同時進行的專案數／`/parallel` 任務數（2–10） |
+| `REMOTE_ENABLED` | `false` | 遠端配對 |
+| `RELAY_PORT`／`RELAY_TUNNEL`／`RELAY_PUBLIC_URL` | `9877`／`false`／空 | 配對電腦用的 relay |
+| `REMOTE_CHAT_IDS` | 空 | 只能用配對電腦的聊天 |
+| `DASHBOARD`／`DASHBOARD_PORT` | `false`／`3100` | Web 儀表板 |
+| `JARVIS_TOKEN`／`JARVIS_PORT` | 空／`3106` | Jarvis 語音頁 |
+| `SHERPA_SERVER_PATH`、`BIAODIAN_PATH` | 空 | 語音辨識伺服器、標點工具 |
+| `ASR_SHARE_PORT`／`ASR_IDLE_UNLOAD_MIN` | `3107`／`0` | 共用辨識器的 port；閒置時卸載模型 |
+| `BOT_SLEEP_AFTER_MIN` | 未設 | 讓閒置的副 bot 睡眠（寫在主 `.env`） |
+| `GEMINI_API_KEY` | 空 | `/bv` 視覺 |
+| `ANTHROPIC_API_KEY` | 未設 | `write` 插件 |
+| `ANTHROPIC_ADMIN_KEY` | 空 | `/usage` |
+| `GITHUB_TOKEN` | 空 | `github` 插件 |
+| `CLOUDPIPE_URL`／`CLOUDPIPE_TOKEN` | 未設／空 | `@pipe` 的目標；CloudPipe webhook 的密鑰 |
+| `FLAUDE_DOOR_URL` | 空 | Flaude 橋接 |
+| `PLUGIN_REGISTRY_URL` | claudebot-plugins 的 registry | Plugin Store 來源 |
+| `PREVENT_SLEEP` | `false` | bot 執行時不讓電腦睡眠 |
+
+完整清單與預設值以 [src/config/env.ts](src/config/env.ts) 的 schema 為準。
 
 ## 完整文件
 
-安裝指南、插件開發、多 Bot 架構、語音辨識、指令大全：
-
-**[jeffrey0117.github.io/ClaudeBot](https://jeffrey0117.github.io/ClaudeBot/)**
+文件網站：**[jeffrey0117.github.io/ClaudeBot](https://jeffrey0117.github.io/ClaudeBot/)** · repo 內：[遠端配對](docs/remote-pairing.md)、[Flaude door](docs/flaude-door.md)、[BAT remote 協定](docs/bat-remote-protocol.md)。
 
 ---
 
 ## 生態系
 
-ClaudeBot 是一個開發者工具鏈的一部分，從新電腦到上線，每一步都零摩擦：
+ClaudeBot 是同一位作者的幾個工具之一：
 
-| 工具 | 做什麼 | Repo |
-|------|--------|------|
-| [**DevUp**](https://github.com/Jeffrey0117/DevUp) | 新電腦？一個指令重建你的整個工作環境 | `npx devup-cli` |
-| [**ZeroSetup**](https://github.com/Jeffrey0117/ZeroSetup) | 任何 GitHub 專案，雙擊就跑 | `npx zerosetup` |
-| **ClaudeBot** | 在手機上用 AI 寫程式、改程式碼 | *你在這裡* |
-| [**CloudPipe**](https://github.com/Jeffrey0117/CloudPipe) | 自架 Vercel。Git push 自動部署，Telegram 管理，31+ MCP 工具 | `npm i -g @jeffrey0117/cloudpipe` |
-| [**MemoryGuy**](https://github.com/Jeffrey0117/MemoryGuy) | 記憶體洩漏偵測、安全優化、port 管理 | Electron app |
-
-**ClaudeBot + CloudPipe** = 你在 Telegram 寫程式，CloudPipe 自動部署，上線了通知你。從靈感到上線，不用打開筆電。
+| 工具 | 做什麼 |
+|------|--------|
+| [**DevUp**](https://github.com/Jeffrey0117/DevUp) | 在新電腦上重建工作環境 |
+| [**ZeroSetup**](https://github.com/Jeffrey0117/ZeroSetup) | GitHub 專案雙擊就跑 |
+| **ClaudeBot** | 在手機上用 AI 寫程式、改程式碼 — *你在這裡* |
+| **CloudPipe** | 自架部署；ClaudeBot 用 `@pipe` 跟它溝通，並接收它的事件 |
+| [**MemoryGuy**](https://github.com/Jeffrey0117/MemoryGuy) | 記憶體與 port 儀表板 |
 
 ## Star History
 

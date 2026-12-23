@@ -1,7 +1,7 @@
 {
   "repo": 1,
   "name": "ClaudeBot",
-  "what": "Telegram Bot to remotely control Claude Code CLI",
+  "what": "A Telegram bot that runs Claude Code on the projects on your own computer from your phone, with plugins, several bots at once and paired remote machines.",
   "kind": "service",
   "work": {
     "guide": "CLAUDE.md",
@@ -9,8 +9,32 @@
     "test": "npm test",
     "build": "npm run build"
   },
+  "offers": [
+    {
+      "id": "push_event",
+      "what": "Sends a message to the owner's Telegram chat; use it to report a deploy, an alert or any event from another service. Works when the dashboard is on and CLOUDPIPE_TOKEN is set.",
+      "how": "http",
+      "http": {
+        "method": "POST",
+        "path": "/api/cloudpipe/event",
+        "auth": "X-CloudPipe-Token header",
+        "params": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string" },
+            "event": { "type": "string" },
+            "channel": { "type": "string" },
+            "silent": { "type": "boolean" }
+          }
+        }
+      }
+    }
+  ],
   "uses": [
     "cloudpipe",
-    "flaude"
+    "flaude",
+    "Sherpa_ASR",
+    "pokkit"
   ]
 }
