@@ -35,15 +35,15 @@ const translations = {
     feat_stream_title: '即時串流',
     feat_stream_desc: '每秒更新回應狀態、工具名稱、執行耗時，掌握 AI 每一步動態。',
     feat_ai_title: '多 AI 後端',
-    feat_ai_desc: '支援 Claude / Gemini / auto 模式，/model 一鍵切換，選擇最適合的 AI。',
+    feat_ai_desc: '常駐的 Claude Code session（跑到一半打字就能補充）、Gemini、Auto 路由、Flaude、BAT 遠端，/model 一鍵切換。',
     feat_remote_title: '遠端配對',
-    feat_remote_desc: '/pair 連接遠端電腦，AI 透過 WebSocket + 10 個 MCP 工具讀寫遠端檔案。',
+    feat_remote_desc: '/pair 連接遠端電腦，AI 透過 WebSocket 用 25 個工具（16 個遠端操作、9 個瀏覽器）在那台做事；另有 Windows 桌面客戶端。',
     feat_directive_title: 'AI 指令系統',
-    feat_directive_desc: 'Claude 不只回覆 — 它執行。@cmd、@file、@confirm、@run 六大指令自動化一切。',
+    feat_directive_desc: 'Claude 不只回覆 — 它執行。@cmd、@file、@confirm、@run、@page 等指令，危險的動作先問你。',
     feat_memory_title: '四層記憶',
     feat_memory_desc: '書籤、釘選、AI 記憶、Vault 索引 — 對話永不遺失，隨時召回任何上下文。',
     feat_worktree_title: 'Git Worktree 隔離',
-    feat_worktree_desc: '多個 Bot 同時在同一專案開發，各自獨立分支，/deploy 自動合併到 main。',
+    feat_worktree_desc: '多個 Bot 同時在同一專案開發，各自獨立分支，/deploy 自動合併到 master。',
     feat_project_title: '多專案管理',
     feat_project_desc: '每個專案獨立 Session，--resume 延續對話，跨專案無縫切換。',
     feat_queue_title: '佇列系統',
@@ -51,9 +51,9 @@ const translations = {
     feat_ui_title: '互動式 UI',
     feat_ui_desc: '確認按鈕、建議追問、選項偵測，讓 AI 互動不只是文字。',
     feat_voice_title: '語音辨識',
-    feat_voice_desc: 'Sherpa-ONNX 本地語音辨識 + 2x 加速播放 + LLM 智慧修正。',
+    feat_voice_desc: 'Sherpa-ONNX 本地語音辨識 + 標點 + Gemini 整理文字；還有全螢幕的 Jarvis 語音頁。',
     feat_plugin_title: '插件系統',
-    feat_plugin_desc: '19+ 插件、熱重載、零 AI 成本、Plugin Store 一鍵安裝。',
+    feat_plugin_desc: '21 個內建插件、熱重載、零 AI 成本，Plugin Store 可再裝。',
     feat_crossproject_title: '跨專案委派',
     feat_crossproject_desc: 'AI 偵測到其他專案需要改動時，@run 自動排隊執行，零手動切換。',
 
@@ -100,10 +100,10 @@ const translations = {
 
     // Getting started
     start_title: '開始使用',
-    start_subtitle: '一行指令就能啟動',
+    start_subtitle: 'clone、安裝、跑設定精靈',
     start_oneliner_label: '推薦：一鍵安裝',
     start_or: '或手動安裝：',
-    start_prereq: '需要：Node.js 20+、<a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" class="text-accent hover:underline">Claude CLI</a>（已登入）。選配：Gemini CLI、ffmpeg、Python 3.11+。',
+    start_prereq: '需要：Node.js 20.18+、git、<a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" class="text-accent hover:underline">Claude CLI</a>（已登入）、Telegram bot token。選配：Gemini CLI；語音要 Python。ffmpeg 隨安裝附上。',
 
     // Plugin catalog
     plugins_title: '插件目錄',
@@ -115,7 +115,7 @@ const translations = {
 
     // Commands
     commands_title: '指令參考',
-    commands_subtitle: '50+ 內建指令，涵蓋專案管理到遠端操控',
+    commands_subtitle: '100+ 指令（內建加插件），涵蓋專案管理到遠端操控',
     commands_search: '搜尋指令...',
     commands_all: '全部',
     commands_cat_project: '專案管理',
@@ -232,15 +232,15 @@ const translations = {
     feat_stream_title: 'Real-time Streaming',
     feat_stream_desc: 'Live response status, tool names, and execution time updates every second.',
     feat_ai_title: 'Multi-AI Backend',
-    feat_ai_desc: 'Support Claude / Gemini / auto mode. Switch with /model in one tap.',
+    feat_ai_desc: 'A persistent Claude Code session (type mid-task to add to it), Gemini, Auto routing, Flaude and BAT remote. Switch with /model.',
     feat_remote_title: 'Remote Pairing',
-    feat_remote_desc: '/pair any remote machine. AI reads & writes files via WebSocket + 10 MCP tools.',
+    feat_remote_desc: '/pair another machine: the AI works there over WebSocket with 25 tools (16 remote, 9 browser). Windows desktop client included.',
     feat_directive_title: 'AI Directive System',
-    feat_directive_desc: 'Claude doesn\'t just reply — it takes action. @cmd, @file, @confirm, @run automate everything.',
+    feat_directive_desc: 'Claude doesn\'t just reply — it acts: @cmd, @file, @confirm, @run, @page and more, asking you first before anything dangerous.',
     feat_memory_title: '4-Layer Memory',
     feat_memory_desc: 'Bookmarks, pins, AI memory, Vault indexing — never lose context, recall anything anytime.',
     feat_worktree_title: 'Git Worktree Isolation',
-    feat_worktree_desc: 'Multiple bots work on the same project simultaneously on separate branches. /deploy auto-merges.',
+    feat_worktree_desc: 'Multiple bots work on the same project simultaneously on separate branches. /deploy merges into master.',
     feat_project_title: 'Multi-Project',
     feat_project_desc: 'Independent sessions per project with --resume for continuous conversations.',
     feat_queue_title: 'Queue System',
@@ -248,9 +248,9 @@ const translations = {
     feat_ui_title: 'Interactive UI',
     feat_ui_desc: 'Confirmation buttons, follow-up suggestions, choice detection — beyond plain text.',
     feat_voice_title: 'Voice ASR',
-    feat_voice_desc: 'Sherpa-ONNX local voice recognition + 2x speed + LLM smart correction.',
+    feat_voice_desc: 'Local Sherpa-ONNX speech recognition + punctuation + Gemini tidy-up, and Jarvis, a full-screen voice page.',
     feat_plugin_title: 'Plugin System',
-    feat_plugin_desc: '19+ plugins, hot-reload, zero AI cost, one-click install from Plugin Store.',
+    feat_plugin_desc: '21 built-in plugins, hot-reload, zero AI cost; more from the Plugin Store.',
     feat_crossproject_title: 'Cross-Project Delegation',
     feat_crossproject_desc: 'AI detects when another project needs changes and auto-queues the task. Zero manual switching.',
 
@@ -297,10 +297,10 @@ const translations = {
 
     // Getting started
     start_title: 'Get Started',
-    start_subtitle: 'One command to launch',
+    start_subtitle: 'Clone, install, run the setup wizard',
     start_oneliner_label: 'Recommended: one-liner install',
     start_or: 'Or install manually:',
-    start_prereq: 'Requires: Node.js 20+, <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" class="text-accent hover:underline">Claude CLI</a> (logged in). Optional: Gemini CLI, ffmpeg, Python 3.11+.',
+    start_prereq: 'Requires: Node.js 20.18+, git, <a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" class="text-accent hover:underline">Claude CLI</a> (logged in), a Telegram bot token. Optional: Gemini CLI; Python for voice. ffmpeg comes with the install.',
 
     // Plugin catalog
     plugins_title: 'Plugin Catalog',
@@ -312,7 +312,7 @@ const translations = {
 
     // Commands
     commands_title: 'Command Reference',
-    commands_subtitle: '50+ built-in commands covering project management to remote control',
+    commands_subtitle: '100+ commands (built-in and plugins), from project management to remote control',
     commands_search: 'Search commands...',
     commands_all: 'All',
     commands_cat_project: 'Project',

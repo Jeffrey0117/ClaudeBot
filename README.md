@@ -155,9 +155,9 @@ Telegram → Bot (your PC) ← WebSocket relay ← Agent (remote machine)
                                                   9 ab_* browser tools
 ```
 
-1. Set `REMOTE_ENABLED=true`. The main bot serves the relay on `RELAY_PORT` (default 9877). On the same network that is enough; otherwise set `RELAY_TUNNEL=true` (a cloudflared or localtunnel tunnel) or `RELAY_PUBLIC_URL`.
+1. Set `REMOTE_ENABLED=true`. The main bot serves the relay on `RELAY_PORT` (default 9877). On the same network that is enough; otherwise set `RELAY_TUNNEL=true` (a cloudflared or localtunnel tunnel) or `RELAY_PUBLIC_URL`. Until one of these (or `REMOTE_CHAT_IDS`) is set, the relay listens on 127.0.0.1 only, so a fresh install opens no port to the network; `RELAY_HOST` sets the address yourself.
 2. Send `/pair`. The bot answers with the relay URL and a one-time code, valid for 5 minutes.
-3. On the other machine, enter them in the desktop client (`npm run pack` builds it), or run the agent directly:
+3. On the other machine, enter them in the desktop client (Windows installer on [Releases](https://github.com/Jeffrey0117/ClaudeBot/releases), or build it with `npm run pack`), or run the agent directly:
 
 ```bash
 npm run remote -- <relay-url> <code> [base-dir]
@@ -181,6 +181,7 @@ Telegram voice → OGG → ffmpeg 16kHz mono WAV → Sherpa-ONNX (local, Python)
      → punctuation fallback (biaodian) → Gemini CLI tidies the shown text (⚡ until done)
 ```
 
+- Off until a recogniser is installed: the bot uses one it finds (`SHERPA_SERVER_PATH`, or a `Sherpa_ASR` folder next to ClaudeBot) and downloads nothing by itself. `VOICE=true` installs it there (git clone, then the speech model on first start); `VOICE=false` turns voice off
 - Recognition runs locally; with several bots, only the main bot loads the model and the others ask it over a loopback port
 - The ordered message buffer holds later messages until a voice note is transcribed, so voice and text normally reach the AI in the order you sent them
 - `/asr` — transcribe the next voice message only, without sending it to the AI; `/asr on` keeps that mode for 5 minutes; `/asr off` ends it
@@ -230,6 +231,8 @@ Messages can reach the bot out of order (network, transcription delay). The buff
 /uninstall name — remove a plugin (deletes its folder under src/plugins)
 /reload         — reload plugins without restarting
 ```
+
+The registry lists 14 of the 21 plugins above and nothing beyond them yet (last updated March 2026). For a plugin that already ships, `/install` just enables it.
 
 ### Productivity Tools
 
@@ -310,8 +313,8 @@ After you confirm with a button, each task runs in its own git worktree, side by
 ### Other faces
 
 - **Jarvis** — a full-screen red-dot web page: tap, speak, hear the answer. The browser does the listening and the speaking (the local recogniser steps in when the browser hears nothing), and the page shares the admin chat's session and selected project. Starts on `JARVIS_PORT` (3106) when `JARVIS_TOKEN` and `ADMIN_CHAT_ID` are set.
-- **Web dashboard** — bot heartbeats, running tasks and a chat panel on `127.0.0.1:3100`. Set `DASHBOARD=true` and build the page once (`npm install && npm run build` in `src/dashboard/web`).
-- **Desktop client** — an Electron app for pairing and chatting from another computer (`npm run pack`, `npm run chat`).
+- **Web dashboard** — bot heartbeats, running tasks, a chat panel and a dispatch panel for paired machines on `127.0.0.1:3100`. Set `DASHBOARD=true` and build the page once with `npm run build:dashboard`; until then that address says so.
+- **Desktop client** — an Electron app for pairing and chatting from another computer. The Windows installer is on [Releases](https://github.com/Jeffrey0117/ClaudeBot/releases); it is signed with a self-signed certificate, so import the attached `codesign.cer` once (`scripts/trust-cert.ps1`) or Windows may block it. From a clone: `npm run pack` builds it, `npm run chat` runs it.
 - **Flaude** — with `FLAUDE_DOOR_URL` set, `/flaude` connects a chat to a Flaude conversation and `/today` shows its result board. See [docs/flaude-door.md](docs/flaude-door.md).
 
 ### Additional Features
@@ -342,6 +345,8 @@ After you confirm with a button, each task runs in its own git worktree, side by
 
 Note: by default (`SKIP_PERMISSIONS`) the Claude CLI runs without its permission prompts, so the AI can change any file your user account can. Point `PROJECTS_BASE_DIR` only at folders you are willing to let it edit.
 
+Found a security problem? Please report it privately: [SECURITY.md](SECURITY.md).
+
 ## Quick Start
 
 ```bash
@@ -352,13 +357,15 @@ npm run setup    # interactive wizard — writes .env
 npm run dev      # or double-click start.bat on Windows
 ```
 
-The wizard asks for the bot token, your chat ID, the projects folder, a password, the default model and the plugins to enable.
+The wizard asks for the bot token (and checks it with Telegram), your chat ID, the projects folder, an optional password, the default model and the plugins to enable. If the bot later answers "Not authorized", the same message tells you the chat ID to put in `ALLOWED_CHAT_IDS`.
 
 > **Prerequisites:** Node.js 20.18+, git, [Claude CLI](https://docs.anthropic.com/en/docs/claude-code) (logged in), a Telegram bot token from @BotFather.
 >
+> **Language:** the bot's own messages (welcome, buttons, errors, plugin output) are in Traditional Chinese. There is no English interface yet.
+>
 > Optional:
 > - **Gemini CLI** — the Gemini backend and tidying of voice transcripts
-> - **Voice** — Python and [Sherpa_ASR](https://github.com/Jeffrey0117/Sherpa_ASR) (built on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)) with its requirements and model installed. The bot uses `SHERPA_SERVER_PATH`, else a `Sherpa_ASR` folder next to ClaudeBot, else it clones that repository there.
+> - **Voice** — Python and [Sherpa_ASR](https://github.com/Jeffrey0117/Sherpa_ASR) (built on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)) with its requirements and model installed. The bot uses `SHERPA_SERVER_PATH`, else a `Sherpa_ASR` folder next to ClaudeBot. With `VOICE=true` it clones that repository there when neither exists; without it, nothing is downloaded.
 > - **Browser features** (`/screenshot`, `/browse`, `/bv`) — `npx playwright install chromium`
 >
 > ffmpeg comes with the install (`ffmpeg-static`).
@@ -380,6 +387,7 @@ The wizard asks for the bot token, your chat ID, the projects folder, a password
 | `npm start` | One bot from the compiled code, without the launcher |
 | `npm run remote -- <relay-url> <code>` | Remote agent on a machine to be paired |
 | `npm run dashboard` | Dashboard server on its own |
+| `npm run build:dashboard` | Build the dashboard's web page (once) |
 | `npm run pack` | Build the desktop client (Windows; `pack:mac`, `pack:linux`) |
 
 ## Configuration
@@ -403,9 +411,11 @@ Settings live in `.env` (see [.env.example](.env.example)); additional bots use 
 | `MAX_PARALLEL` | `3` | Concurrent projects / `/parallel` tasks (2–10) |
 | `REMOTE_ENABLED` | `false` | Remote pairing |
 | `RELAY_PORT` / `RELAY_TUNNEL` / `RELAY_PUBLIC_URL` | `9877` / `false` / empty | Relay for paired machines |
+| `RELAY_HOST` | empty | Relay address; empty = every interface once remote access is set up, else 127.0.0.1 |
 | `REMOTE_CHAT_IDS` | empty | Chats limited to their paired machine |
 | `DASHBOARD` / `DASHBOARD_PORT` | `false` / `3100` | Web dashboard |
 | `JARVIS_TOKEN` / `JARVIS_PORT` | empty / `3106` | Jarvis voice page |
+| `VOICE` | `auto` | `auto`: use Sherpa_ASR if installed; `true`: also install it when missing; `false`: voice off |
 | `SHERPA_SERVER_PATH`, `BIAODIAN_PATH` | empty | Voice recognition server, punctuation tool |
 | `ASR_SHARE_PORT` / `ASR_IDLE_UNLOAD_MIN` | `3107` / `0` | Shared recogniser port; unload the model when idle |
 | `BOT_SLEEP_AFTER_MIN` | unset | Put idle secondary bots to sleep (main `.env`) |
@@ -444,4 +454,4 @@ ClaudeBot is one of several tools by the same author:
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).

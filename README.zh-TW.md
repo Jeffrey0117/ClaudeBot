@@ -154,9 +154,9 @@ Telegram → Bot (你的電腦) ← WebSocket relay ← Agent (遠端電腦)
                                                   9 個 ab_* 瀏覽器工具
 ```
 
-1. 設定 `REMOTE_ENABLED=true`。主 bot 在 `RELAY_PORT`（預設 9877）提供 relay。同一個區網這樣就夠；跨網路請設 `RELAY_TUNNEL=true`（cloudflared 或 localtunnel 通道）或 `RELAY_PUBLIC_URL`。
+1. 設定 `REMOTE_ENABLED=true`。主 bot 在 `RELAY_PORT`（預設 9877）提供 relay。同一個區網這樣就夠；跨網路請設 `RELAY_TUNNEL=true`（cloudflared 或 localtunnel 通道）或 `RELAY_PUBLIC_URL`。這幾個（或 `REMOTE_CHAT_IDS`）都沒設之前，relay 只聽 127.0.0.1，剛裝好的 bot 不會對網路開 port；要自己指定位址用 `RELAY_HOST`。
 2. 傳 `/pair`。bot 會回覆 relay 網址和一組一次性配對碼，5 分鐘內有效。
-3. 在另一台電腦上，把它們貼進桌面客戶端（用 `npm run pack` 打包），或直接跑 agent：
+3. 在另一台電腦上，把它們貼進桌面客戶端（Windows 安裝檔在 [Releases](https://github.com/Jeffrey0117/ClaudeBot/releases)，或用 `npm run pack` 自己打包），或直接跑 agent：
 
 ```bash
 npm run remote -- <relay-url> <code> [base-dir]
@@ -180,6 +180,7 @@ Telegram 語音 → OGG → ffmpeg 16kHz 單聲道 WAV → Sherpa-ONNX（本機�
      → 標點後備（biaodian）→ Gemini CLI 整理顯示的文字（完成前標 ⚡）
 ```
 
+- 裝了辨識器才會開：bot 用它找得到的（`SHERPA_SERVER_PATH`，或 ClaudeBot 旁邊的 `Sherpa_ASR` 資料夾），自己不下載任何東西。設 `VOICE=true` 才會把它裝到那裡（git clone，第一次啟動再下載語音模型）；`VOICE=false` 關掉語音
 - 辨識在本機進行；多個 bot 時只有主 bot 載入模型，其他 bot 透過本機 port 向它要結果
 - 有序訊息緩衝會等語音轉錄完才放行後面的訊息，所以語音和文字通常照你發送的順序送到 AI
 - `/asr` — 只把下一則語音轉成文字、不送 AI；`/asr on` 維持這個模式 5 分鐘；`/asr off` 結束
@@ -229,6 +230,8 @@ Telegram 語音 → OGG → ffmpeg 16kHz 單聲道 WAV → Sherpa-ONNX（本機�
 /uninstall name ← 移除插件（會刪掉 src/plugins 下的資料夾）
 /reload         ← 不重啟就重新載入插件
 ```
+
+registry 目前收了上表 21 個裡的 14 個，沒有額外的（最後更新 2026 年 3 月）。已經內附的插件，`/install` 只會把它啟用。
 
 ### 生產力工具
 
@@ -309,8 +312,8 @@ bot 會把這個任務排到指定的專案；找不到專案時會告訴你。
 ### 其他入口
 
 - **Jarvis** — 全螢幕紅點網頁：點一下、說話、聽回答。聽和說都由瀏覽器負責（瀏覽器沒聽到時改用本機辨識），並和管理員聊天共用同一個 session 與選定的專案。設了 `JARVIS_TOKEN` 和 `ADMIN_CHAT_ID` 才會在 `JARVIS_PORT`（3106）啟動。
-- **Web 儀表板** — 在 `127.0.0.1:3100` 看 bot 心跳、執行中的任務，還有聊天面板。設 `DASHBOARD=true`，並先 build 一次網頁（在 `src/dashboard/web` 執行 `npm install && npm run build`）。
-- **桌面客戶端** — 給另一台電腦配對與聊天用的 Electron 程式（`npm run pack`、`npm run chat`）。
+- **Web 儀表板** — 在 `127.0.0.1:3100` 看 bot 心跳、執行中的任務、聊天面板，以及派工給配對電腦的派發中心。設 `DASHBOARD=true`，並用 `npm run build:dashboard` 打包一次網頁；還沒打包時，那個網址會告訴你要跑什麼。
+- **桌面客戶端** — 給另一台電腦配對與聊天用的 Electron 程式。Windows 安裝檔在 [Releases](https://github.com/Jeffrey0117/ClaudeBot/releases)；它用自簽憑證簽章，先匯入附檔的 `codesign.cer` 一次（`scripts/trust-cert.ps1`），不然 Windows 可能會擋。從 clone 下來的資料夾：`npm run pack` 打包、`npm run chat` 執行。
 - **Flaude** — 設了 `FLAUDE_DOOR_URL` 之後，`/flaude` 把聊天接到一場 Flaude 對話，`/today` 顯示它的結果板。見 [docs/flaude-door.md](docs/flaude-door.md)。
 
 ### 更多功能
@@ -341,6 +344,8 @@ bot 會把這個任務排到指定的專案；找不到專案時會告訴你。
 
 注意：預設（`SKIP_PERMISSIONS`）Claude CLI 不會跳出權限詢問，所以 AI 可以改動你的使用者帳號改得到的任何檔案。`PROJECTS_BASE_DIR` 請只指向你願意讓它改的資料夾。
 
+發現安全問題？請私下回報：[SECURITY.md](SECURITY.md)。
+
 ## 快速開始
 
 ```bash
@@ -351,13 +356,15 @@ npm run setup    # 互動式精靈 — 寫出 .env
 npm run dev      # 或在 Windows 雙擊 start.bat
 ```
 
-精靈會問 bot token、你的 chat ID、專案資料夾、密碼、預設模型和要啟用的插件。
+精靈會問 bot token（並向 Telegram 確認它有效）、你的 chat ID、專案資料夾、選填的密碼、預設模型和要啟用的插件。之後 bot 若回「未授權」，同一則訊息會告訴你該填進 `ALLOWED_CHAT_IDS` 的 chat ID。
 
 > **前置需求：** Node.js 20.18+、git、[Claude CLI](https://docs.anthropic.com/en/docs/claude-code)（已登入）、從 @BotFather 拿到的 Telegram bot token。
 >
+> **介面語言：** bot 自己的訊息（歡迎詞、按鈕、錯誤、插件輸出）是繁體中文，目前沒有英文介面。
+>
 > 選裝：
 > - **Gemini CLI** — Gemini 後端，以及語音轉錄文字的整理
-> - **語音** — Python 與 [Sherpa_ASR](https://github.com/Jeffrey0117/Sherpa_ASR)（以 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 為基礎），並裝好它的相依套件與模型。bot 先用 `SHERPA_SERVER_PATH`，沒有就找 ClaudeBot 旁邊的 `Sherpa_ASR` 資料夾，再沒有就把那個 repo clone 到那裡。
+> - **語音** — Python 與 [Sherpa_ASR](https://github.com/Jeffrey0117/Sherpa_ASR)（以 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 為基礎），並裝好它的相依套件與模型。bot 先用 `SHERPA_SERVER_PATH`，沒有就找 ClaudeBot 旁邊的 `Sherpa_ASR` 資料夾。設了 `VOICE=true`、兩者都沒有時，才會把那個 repo clone 到那裡；沒設就什麼都不下載。
 > - **瀏覽器功能**（`/screenshot`、`/browse`、`/bv`）— `npx playwright install chromium`
 >
 > ffmpeg 隨安裝附帶（`ffmpeg-static`）。
@@ -379,6 +386,7 @@ npm run dev      # 或在 Windows 雙擊 start.bat
 | `npm start` | 用編譯後的程式跑一個 bot，不經啟動器 |
 | `npm run remote -- <relay-url> <code>` | 在要配對的電腦上跑遠端 agent |
 | `npm run dashboard` | 單獨跑儀表板伺服器 |
+| `npm run build:dashboard` | 打包儀表板網頁（做一次） |
 | `npm run pack` | 打包桌面客戶端（Windows；另有 `pack:mac`、`pack:linux`） |
 
 ## 設定
@@ -402,9 +410,11 @@ npm run dev      # 或在 Windows 雙擊 start.bat
 | `MAX_PARALLEL` | `3` | 同時進行的專案數／`/parallel` 任務數（2–10） |
 | `REMOTE_ENABLED` | `false` | 遠端配對 |
 | `RELAY_PORT`／`RELAY_TUNNEL`／`RELAY_PUBLIC_URL` | `9877`／`false`／空 | 配對電腦用的 relay |
+| `RELAY_HOST` | 空 | relay 聽的位址；空 = 設好遠端存取後聽所有網卡，否則只聽 127.0.0.1 |
 | `REMOTE_CHAT_IDS` | 空 | 只能用配對電腦的聊天 |
 | `DASHBOARD`／`DASHBOARD_PORT` | `false`／`3100` | Web 儀表板 |
 | `JARVIS_TOKEN`／`JARVIS_PORT` | 空／`3106` | Jarvis 語音頁 |
+| `VOICE` | `auto` | `auto`：有裝 Sherpa_ASR 就用；`true`：沒裝就裝；`false`：關掉語音 |
 | `SHERPA_SERVER_PATH`、`BIAODIAN_PATH` | 空 | 語音辨識伺服器、標點工具 |
 | `ASR_SHARE_PORT`／`ASR_IDLE_UNLOAD_MIN` | `3107`／`0` | 共用辨識器的 port；閒置時卸載模型 |
 | `BOT_SLEEP_AFTER_MIN` | 未設 | 讓閒置的副 bot 睡眠（寫在主 `.env`） |
@@ -448,4 +458,4 @@ ClaudeBot 是同一位作者的幾個工具之一：
 
 ## 授權
 
-MIT
+MIT — 見 [LICENSE](LICENSE)。
